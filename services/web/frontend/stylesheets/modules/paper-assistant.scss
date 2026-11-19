@@ -1,0 +1,298 @@
+// 마크다운 논문 작성 지원 모듈 (modules/paper-assistant)
+
+.paper-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: var(--content-primary-themed);
+  background: var(--bg-primary-themed);
+}
+
+.paper-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--spacing-04, 8px) var(--spacing-05, 12px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-04, 8px);
+}
+
+.paper-provider-select {
+  width: auto;
+  min-width: 110px;
+}
+
+.paper-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border-divider-themed);
+  padding: 0 var(--spacing-05, 12px);
+
+  button {
+    border: none;
+    background: none;
+    padding: 6px 10px;
+    color: var(--content-secondary-themed);
+    border-bottom: 2px solid transparent;
+
+    &.active {
+      color: var(--content-primary-themed);
+      border-bottom-color: var(--content-primary-themed);
+      font-weight: 600;
+    }
+  }
+}
+
+.paper-ai-tab,
+.paper-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-03, 6px);
+}
+
+.paper-section + .paper-section {
+  border-top: 1px solid var(--border-divider-themed);
+  padding-top: var(--spacing-04, 8px);
+}
+
+.paper-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--content-secondary-themed);
+  text-transform: none;
+}
+
+.paper-muted {
+  font-size: 12px;
+  color: var(--content-secondary-themed);
+}
+
+.paper-error,
+.paper-notice {
+  font-size: 12px;
+  white-space: pre-wrap;
+  padding: 6px 8px;
+  border-radius: var(--border-radius-base, 4px);
+}
+
+.paper-error {
+  color: var(--content-danger-themed);
+  border: 1px solid var(--border-danger-themed);
+}
+
+.paper-notice {
+  color: var(--content-positive-themed);
+  background: var(--bg-secondary-themed);
+}
+
+.paper-actions,
+.paper-inline-form {
+  display: flex;
+  gap: var(--spacing-03, 6px);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.paper-inline-form .form-control {
+  flex: 1;
+  min-width: 0;
+}
+
+.paper-selection-preview,
+.paper-word-diff,
+.paper-chat-content {
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 6px 8px;
+  border-radius: var(--border-radius-base, 4px);
+  background: var(--bg-secondary-themed);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.paper-word-diff {
+  max-height: 420px;
+
+  ins {
+    text-decoration: none;
+    background: rgba(46, 160, 67, 0.25);
+  }
+
+  del {
+    background: rgba(248, 81, 73, 0.25);
+  }
+}
+
+.paper-quick-instructions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.paper-chip {
+  font-size: 12px;
+  border: 1px solid var(--border-divider-themed);
+  background: var(--bg-primary-themed);
+  color: var(--content-primary-themed);
+  border-radius: var(--border-radius-full, 999px);
+  padding: 2px 8px;
+
+  &:hover:not(:disabled) {
+    background: var(--bg-secondary-themed);
+  }
+
+  &:disabled {
+    color: var(--content-disabled-themed);
+  }
+}
+
+.paper-checkbox {
+  font-size: 12px;
+  color: var(--content-secondary-themed);
+}
+
+.paper-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.paper-chat-user .paper-chat-content {
+  background: var(--bg-tertiary-themed);
+  margin-left: 24px;
+}
+
+// 차이 보기
+.paper-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.paper-diff-file {
+  border: 1px solid var(--border-divider-themed);
+  border-radius: var(--border-radius-base, 4px);
+  overflow: hidden;
+}
+
+.paper-diff-file-header {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: var(--bg-secondary-themed);
+  color: var(--content-primary-themed);
+  padding: 4px 6px;
+}
+
+.paper-diff-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-diff-status {
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-tertiary-themed);
+}
+
+.paper-diff-status-A {
+  color: var(--content-positive-themed);
+}
+
+.paper-diff-status-D {
+  color: var(--content-danger-themed);
+}
+
+.paper-diff-hunks {
+  font-family: var(--font-monospace, monospace);
+  overflow-x: auto;
+}
+
+.paper-diff-hunk-header {
+  color: var(--content-info-themed);
+  padding: 2px 6px;
+}
+
+.paper-diff-line {
+  display: flex;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.paper-diff-sign {
+  flex: 0 0 16px;
+  text-align: center;
+  user-select: none;
+}
+
+.paper-diff-add {
+  background: rgba(46, 160, 67, 0.18);
+}
+
+.paper-diff-del {
+  background: rgba(248, 81, 73, 0.18);
+}
+
+.paper-diff-binary {
+  padding: 4px 6px;
+  color: var(--content-secondary-themed);
+}
+
+.paper-preview {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+// 커밋 기록
+.paper-commit-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.paper-commit-summary {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--content-primary-themed);
+  padding: 4px 2px;
+  border-radius: var(--border-radius-base, 4px);
+
+  &:hover {
+    background: var(--bg-secondary-themed);
+  }
+}
+
+.paper-commit.selected .paper-commit-summary {
+  background: var(--bg-secondary-themed);
+}
+
+.paper-commit-message {
+  font-size: 13px;
+}
+
+.paper-commit-meta {
+  font-size: 11px;
+  color: var(--content-secondary-themed);
+}
+
+.paper-commit-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 10px;
+}

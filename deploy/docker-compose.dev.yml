@@ -1,0 +1,30 @@
+# 개발용 덮어쓰기 — 코드를 고치면 바로 반영되도록 소스를 마운트한다.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# - paper/ (저널 템플릿·필터·md2tex.sh): overleaf·git-service 에 마운트 → 다음 컴파일부터 반영
+# - ai-gateway, git-service: 소스 마운트 + node --watch → 저장하면 재시작
+# - overleaf 의 web·clsi 코드(편집기 화면 등)는 webpack 빌드가 필요하므로
+#   ./build.sh ce && ./build.sh overleaf 로 이미지를 다시 만든다.
+services:
+  overleaf:
+    volumes:
+      - ../paper:/paper:ro
+    environment:
+      OVERLEAF_BIND: 127.0.0.1
+
+  ai-gateway:
+    command: ["node", "--watch", "index.js"]
+    volumes:
+      - ../services/ai-gateway:/app:ro
+    ports:
+      - "127.0.0.1:3080:3080"
+
+  git-service:
+    command: ["node", "--watch", "index.js"]
+    volumes:
+      - ../services/git-service:/app:ro
+      - ../paper:/paper:ro
+    ports:
+      - "127.0.0.1:3090:3090"
+    environment:
+      LOG_REQUESTS: "true"

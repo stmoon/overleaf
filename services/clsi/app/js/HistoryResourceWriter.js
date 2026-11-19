@@ -25,6 +25,7 @@ import { promiseMapSettledWithLimit } from '@overleaf/promise-utils'
 import Metrics from '@overleaf/metrics'
 import TikzManager from './TikzManager.js'
 import DraftModeManager from './DraftModeManager.js'
+import MarkdownManager from './MarkdownManager.js'
 import Png2Pdf from './Png2Pdf.js'
 
 const gzip = promisify(zlib.gzip)
@@ -671,7 +672,12 @@ export async function syncResourcesToDisk(
 
       let content = file.getContent({ filterTrackedDeletes: true })
       if (typeof content === 'string') {
-        if (path === request.rootResourcePath) {
+        // markdown roots are converted to LaTeX later (MarkdownManager), and
+        // draft mode / tikz are applied to the generated .tex file instead
+        if (
+          path === request.rootResourcePath &&
+          !MarkdownManager.isMarkdown(path)
+        ) {
           if (request.draft) {
             content = DraftModeManager.PREFIX + content
             dirty.push(path)

@@ -13,6 +13,7 @@ import OutputCacheManager from './OutputCacheManager.js'
 import ClsiMetrics from './Metrics.js'
 import DraftModeManager from './DraftModeManager.js'
 import TikzManager from './TikzManager.js'
+import MarkdownManager from './MarkdownManager.js'
 import LockManager from './LockManager.js'
 import Errors from './Errors.js'
 import CommandRunner from './CommandRunner.js'
@@ -126,22 +127,39 @@ async function doCompile(request, stats, timings) {
         compileDir
       )
 
+      // markdown root documents are converted to LaTeX first, so that draft
+      // mode and tikz handling operate on the generated .tex file
+      const { mainFile } = await MarkdownManager.convertIfMarkdown(
+        compileDir,
+        request.rootResourcePath,
+        resourceList
+      )
+
       // apply a series of file modifications/creations for draft mode and tikz
       if (request.draft) {
         await DraftModeManager.promises.injectDraftMode(
-          Path.join(compileDir, request.rootResourcePath)
+          Path.join(compileDir, mainFile)
         )
       }
 
       const needsMainFile = await TikzManager.promises.checkMainFile(
         compileDir,
-        request.rootResourcePath,
+        mainFile,
         resourceList
       )
       if (needsMainFile) {
-        await TikzManager.promises.injectOutputFile(
-          compileDir,
-          request.rootResourcePath
+        await TikzManager.promises.injectOutputFile(compileDir, mainFile)
+      }
+    }
+    if (request.isCompileFromHistory) {
+      const { mainFile, converted } = await MarkdownManager.convertIfMarkdown(
+        compileDir,
+        request.rootResourcePath,
+        resourceList
+      )
+      if (converted && request.draft) {
+        await DraftModeManager.promises.injectDraftMode(
+          Path.join(compileDir, mainFile)
         )
       }
     }

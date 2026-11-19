@@ -1,0 +1,62 @@
+%% ============================================================
+%%  IEEE Sensors Journal — 마크다운에서 자동 생성된 파일입니다. 직접 고치지 마세요.
+%%  ieeecolor.cls + Sensors.sty 가 있으면 공식 양식, 없으면 IEEEtran(journal)로 대체.
+%% ============================================================
+\newif\ifsensorsclass
+\IfFileExists{ieeecolor.cls}{\IfFileExists{Sensors.sty}{\sensorsclasstrue}{\sensorsclassfalse}}{\sensorsclassfalse}
+\ifsensorsclass
+  \documentclass[journal,twoside,web]{ieeecolor}
+  \usepackage{Sensors}
+\else
+  \documentclass[journal]{IEEEtran}
+\fi
+\makeatletter
+\@ifpackageloaded{natbib}{}{\usepackage{cite}}
+\makeatother
+$support.latex()$
+\newcommand{\paperbibstyle}{IEEEtran}
+\usepackage{hyperref}
+
+\begin{document}
+\title{$title$}
+
+\author{$for(author)$$author.name$$if(author.membership)$,~\IEEEmembership{$author.membership$}$endif$$sep$, $endfor$%
+$if(funding)$\thanks{$funding$}$endif$%
+\thanks{$for(affiliations)$$affiliations.name$$sep$; $endfor$.}%
+$for(author)$$if(author.corresponding)$\thanks{Corresponding author: $author.name$ (e-mail: $author.email$).}$endif$$endfor$}
+
+\markboth{IEEE Sensors Journal}{$if(short-title)$$short-title$$else$$title$$endif$}
+
+%% 공식 클래스(ieeecolor)는 초록을 \maketitle 앞에, IEEEtran 은 뒤에 둔다
+\ifsensorsclass
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+$if(keywords)$
+\begin{IEEEkeywords}
+$for(keywords)$$keywords$$sep$, $endfor$
+\end{IEEEkeywords}
+$endif$
+\maketitle
+\else
+\maketitle
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+$if(keywords)$
+\begin{IEEEkeywords}
+$for(keywords)$$keywords$$sep$, $endfor$
+\end{IEEEkeywords}
+$endif$
+\suppressfloats[t]
+\fi
+
+$body$
+
+$bibliography.latex()$
+
+\end{document}

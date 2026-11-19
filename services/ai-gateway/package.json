@@ -1,0 +1,16 @@
+{
+  "name": "@overleaf/ai-gateway",
+  "version": "0.1.0",
+  "description": "Internal relay from the Overleaf editor to Claude (Anthropic) and ChatGPT (OpenAI), with usage logging",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "license": "AGPL-3.0-only"
+}

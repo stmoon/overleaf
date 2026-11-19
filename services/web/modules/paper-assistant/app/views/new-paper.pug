@@ -1,0 +1,31 @@
+extends ../../../../app/views/layout-website-redesign
+
+block vars
+	- isWebsiteRedesign = true
+
+block content
+	main#main-content.content.content-alt
+		.container
+			.col-lg-6.col-xl-5.m-auto
+				h1.h3 새 마크다운 논문
+				p.text-muted
+					| 본문은 마크다운으로 쓰고, 컴파일하면 선택한 저널 양식의 LaTeX/PDF 가 자동으로 만들어집니다.
+					| 필요한 곳에는 LaTeX 를 그대로 섞어 쓸 수 있습니다.
+				form(action='/paper/new' method='POST')
+					input(name='_csrf' type='hidden' value=csrfToken)
+					.form-group.mb-3
+						label.form-label(for='paperName') 프로젝트 이름
+						input#paperName.form-control(
+							name='name'
+							type='text'
+							maxlength='150'
+							required
+							autofocus
+							value='Untitled Paper'
+						)
+					.form-group.mb-3
+						label.form-label(for='paperJournal') 저널 양식
+						select#paperJournal.form-select(name='journal')
+							each journal in journals
+								option(value=journal.id selected=journal.id === selectedJournal) #{journal.name}
+					button.btn.btn-primary(type='submit') 만들기

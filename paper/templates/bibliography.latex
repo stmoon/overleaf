@@ -1,0 +1,4 @@
+$if(bibliography)$
+\bibliographystyle{$if(biblio-style)$$biblio-style$$else$\paperbibstyle$endif$}
+\bibliography{$for(bibfiles)$$bibfiles$$sep$,$endfor$}
+$endif$

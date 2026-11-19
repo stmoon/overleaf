@@ -1,0 +1,85 @@
+%% ============================================================
+%%  IEEE Access — 마크다운에서 자동 생성된 파일입니다. 직접 고치지 마세요.
+%%  ieeeaccess.cls 가 있으면 공식 양식, 없으면 IEEEtran(journal)로 대체.
+%% ============================================================
+\newif\ifaccessclass
+\IfFileExists{ieeeaccess.cls}{\accessclasstrue}{\accessclassfalse}
+\ifaccessclass
+  \documentclass{ieeeaccess}
+\else
+  \documentclass[journal]{IEEEtran}
+\fi
+\makeatletter
+\@ifpackageloaded{natbib}{}{\usepackage{cite}}
+\makeatother
+$support.latex()$
+\newcommand{\paperbibstyle}{IEEEtran}
+\usepackage{hyperref}
+
+\begin{document}
+\ifaccessclass
+\history{$if(history)$$history$$else$Date of publication xxxx 00, 0000, date of current version xxxx 00, 0000.$endif$}
+\doi{$if(doi)$$doi$$else$10.1109/ACCESS.0000.DOI$endif$}
+\fi
+
+\title{$title$}
+
+\ifaccessclass
+\author{$for(author)$\uppercase{$author.name$}$if(author.affiliation)$\authorrefmark{$author.affiliation$}$endif$$if(author.membership)$, \IEEEmembership{$author.membership$}$endif$$sep$, $endfor$}
+$for(affiliations)$
+\address[$affiliations.id$]{$affiliations.name$}
+$endfor$
+$if(funding)$
+\tfootnote{$funding$}
+$endif$
+\markboth{$for(author)$$author.name$$sep$, $endfor$: $if(short-title)$$short-title$$else$$title$$endif$}{$for(author)$$author.name$$sep$, $endfor$: $if(short-title)$$short-title$$else$$title$$endif$}
+$for(author)$
+$if(author.corresponding)$
+\corresp{Corresponding author: $author.name$ (e-mail: $author.email$).}
+$endif$
+$endfor$
+\else
+\author{$for(author)$$author.name$$if(author.membership)$,~\IEEEmembership{$author.membership$}$endif$$sep$, $endfor$%
+\thanks{$for(affiliations)$$affiliations.id$: $affiliations.name$$sep$; $endfor$.}%
+$for(author)$$if(author.corresponding)$\thanks{Corresponding author: $author.name$ (e-mail: $author.email$).}$endif$$endfor$%
+$if(funding)$\thanks{$funding$}$endif$}
+\markboth{$if(short-title)$$short-title$$else$$title$$endif$}{}
+\fi
+
+%% 공식 클래스는 초록을 \maketitle 앞에, IEEEtran 은 뒤에 둔다
+\ifaccessclass
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+$if(keywords)$
+\begin{keywords}
+$for(keywords)$$keywords$$sep$, $endfor$
+\end{keywords}
+$endif$
+\titlepgskip=-21pt
+\maketitle
+\else
+\maketitle
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+$if(keywords)$
+\begin{IEEEkeywords}
+$for(keywords)$$keywords$$sep$, $endfor$
+\end{IEEEkeywords}
+$endif$
+\suppressfloats[t]
+\fi
+
+$body$
+
+$bibliography.latex()$
+
+\ifaccessclass
+\EOD
+\fi
+\end{document}

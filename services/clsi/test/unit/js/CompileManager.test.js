@@ -113,6 +113,15 @@ describe('CompileManager', () => {
         checkMainFile: sinon.stub().resolves(false),
       },
     }
+    ctx.MarkdownManager = {
+      convertIfMarkdown: sinon
+        .stub()
+        .callsFake(async (compileDir, rootResourcePath) => ({
+          mainFile: rootResourcePath,
+          converted: false,
+          ok: true,
+        })),
+    }
     ctx.lock = {
       release: sinon.stub(),
     }
@@ -219,6 +228,10 @@ describe('CompileManager', () => {
 
     vi.doMock('../../../app/js/TikzManager', () => ({
       default: ctx.TikzManager,
+    }))
+
+    vi.doMock('../../../app/js/MarkdownManager', () => ({
+      default: ctx.MarkdownManager,
     }))
 
     vi.doMock('../../../app/js/LockManager', () => ({

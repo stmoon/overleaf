@@ -1,0 +1,82 @@
+%% ============================================================
+%%  MDPI (기본 저널: Drones) — 마크다운에서 자동 생성된 파일입니다. 직접 고치지 마세요.
+%%  프로젝트에 Definitions/mdpi.cls 가 있으면 공식 양식, 없으면 article 로 대체.
+%%  다른 MDPI 저널은 YAML 에  mdpi-journal: sensors  처럼 지정.
+%% ============================================================
+\newif\ifmdpiclass
+\IfFileExists{Definitions/mdpi.cls}{\mdpiclasstrue}{\mdpiclassfalse}
+\ifmdpiclass
+  \documentclass[$if(mdpi-journal)$$mdpi-journal$$else$drones$endif$,article,submit,pdftex,moreauthors]{Definitions/mdpi}
+\else
+  \documentclass[11pt,a4paper]{article}
+  \usepackage[margin=2.5cm]{geometry}
+  \usepackage[numbers,sort&compress]{natbib}
+\fi
+$support.latex()$
+\ifmdpiclass\newcommand{\paperbibstyle}{Definitions/mdpi}\else\newcommand{\paperbibstyle}{unsrtnat}\fi
+
+\ifmdpiclass
+\firstpage{1}
+\makeatletter
+\setcounter{page}{\@firstpage}
+\makeatother
+\pubvolume{1}
+\issuenum{1}
+\articlenumber{0}
+\pubyear{\the\year}
+\copyrightyear{\the\year}
+\datereceived{ }
+\daterevised{ }
+\dateaccepted{ }
+\datepublished{ }
+\hreflink{https://doi.org/}
+
+\Title{$title$}
+\TitleCitation{$title$}
+\Author{$for(author)$$author.name$ $$^{$author.affiliation$$if(author.corresponding)$,*$endif$}$$$sep$, $endfor$}
+\AuthorNames{$for(author)$$author.name$$sep$, $endfor$}
+\AuthorCitation{$for(author)$$author.name$$sep$; $endfor$}
+\address{%
+$for(affiliations)$
+$$^{$affiliations.id$}$$ \quad $affiliations.name$$sep$\\
+$endfor$}
+\corres{Correspondence: $for(author)$$if(author.corresponding)$$author.email$$endif$$endfor$}
+$if(abstract)$
+\abstract{$abstract$}
+$endif$
+$if(keywords)$
+\keyword{$for(keywords)$$keywords$$sep$; $endfor$}
+$endif$
+\else
+\usepackage{hyperref}
+\title{$title$}
+\author{$for(author)$$author.name$$$^{$author.affiliation$}$$$sep$ \and $endfor$\\[1ex]
+\small $for(affiliations)$$$^{$affiliations.id$}$$$affiliations.name$$sep$\\ $endfor$}
+\date{}
+\fi
+
+\begin{document}
+\ifmdpiclass\else
+\maketitle
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+$if(keywords)$
+\noindent\textbf{Keywords:} $for(keywords)$$keywords$$sep$; $endfor$
+$endif$
+\suppressfloats[t]
+\fi
+
+$body$
+
+$if(bibliography)$
+\ifmdpiclass
+\reftitle{References}
+\externalbibliography{yes}
+\fi
+$endif$
+$bibliography.latex()$
+
+\end{document}

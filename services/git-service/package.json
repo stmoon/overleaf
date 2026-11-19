@@ -1,0 +1,16 @@
+{
+  "name": "@overleaf/git-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Per-project Git repositories for Overleaf CE (commit, log, diff, branches, latexdiff, push)",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {}
+}
