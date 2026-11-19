@@ -5,8 +5,9 @@
 #   3) ai-gateway, git-service
 #
 # 사용법: ./build.sh [all|overleaf|ce|services]
-#   기본 base 이미지(sharelatex/sharelatex-base)는 Docker Hub 의 것을 쓴다.
-#   base 도 직접 만들려면 BUILD_BASE=1 ./build.sh
+#   base 이미지(TeX Live·Node 포함)도 이 저장소의 server-ce/Dockerfile-base 로 직접 만든다.
+#   Docker Hub 의 sharelatex/sharelatex-base:latest 는 소스보다 오래돼(corepack 등) 빌드가 깨지고
+#   amd64 전용이다. 그래도 받아 쓰려면 BUILD_BASE=0 ./build.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +19,7 @@ OVERLEAF_IMAGE="${PAPER_OVERLEAF_IMAGE:-paper/overleaf:latest}"
 BASE_IMAGE="${OVERLEAF_BASE_TAG:-sharelatex/sharelatex-base:latest}"
 
 build_ce() {
-  if [ "${BUILD_BASE:-0}" = "1" ]; then
+  if [ "${BUILD_BASE:-1}" = "1" ]; then
     BASE_IMAGE="paper/overleaf-base:latest"
     cp "$ROOT/server-ce/.dockerignore" "$ROOT/.dockerignore"
     docker build --file "$ROOT/server-ce/Dockerfile-base" --tag "$BASE_IMAGE" "$ROOT"

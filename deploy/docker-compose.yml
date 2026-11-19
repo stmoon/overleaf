@@ -24,6 +24,7 @@ services:
     environment:
       OVERLEAF_APP_NAME: ${OVERLEAF_APP_NAME:-Paper Overleaf}
       OVERLEAF_NAV_TITLE: ${OVERLEAF_APP_NAME:-Paper Overleaf}
+      OVERLEAF_SITE_LANGUAGE: ${OVERLEAF_SITE_LANGUAGE:-ko}
       OVERLEAF_SITE_URL: ${OVERLEAF_SITE_URL:-http://localhost:8080}
       OVERLEAF_ADMIN_EMAIL: ${OVERLEAF_ADMIN_EMAIL:-}
       OVERLEAF_MONGO_URL: mongodb://mongo/sharelatex

@@ -35,6 +35,14 @@ describe('PaperProjectController', function () {
     expect(out).not.to.contain('__')
   })
 
+  it('uses an English placeholder title when the project name has Hangul', function (ctx) {
+    const out = ctx.Controller.renderStarter('title: __TITLE__', {
+      journal: 'ieee-access',
+      title: '테스트 논문',
+    })
+    expect(out).to.equal('title: "Your Paper Title"')
+  })
+
   it('offers the three journal templates that exist in paper/templates', function (ctx) {
     const templatesDir = path.join(
       import.meta.dirname,

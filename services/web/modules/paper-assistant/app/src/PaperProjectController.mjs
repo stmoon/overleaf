@@ -14,9 +14,14 @@ export const JOURNALS = [
 
 const STARTER_DIR = Path.join(import.meta.dirname, '../starter')
 
+export const PLACEHOLDER_TITLE = 'Your Paper Title'
+
 export function renderStarter(template, { journal, title }) {
+  // 저널 양식은 영문(pdflatex)이라 한글 제목은 PDF 에서 사라진다.
+  // 프로젝트 이름이 한글이면 논문 제목 자리에는 영문 안내 문구를 넣는다.
+  const paperTitle = /[^\x00-\x7F]/.test(title) ? PLACEHOLDER_TITLE : title
   // YAML 안에 들어가므로 따옴표로 감싸고 이스케이프한다
-  const yamlTitle = JSON.stringify(title)
+  const yamlTitle = JSON.stringify(paperTitle)
   return template
     .replaceAll('__JOURNAL__', journal)
     .replaceAll('__TITLE__', yamlTitle)

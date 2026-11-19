@@ -23,8 +23,9 @@ bibliography: refs.bib
 
 # Introduction {#sec:intro}
 
-Write in Markdown. Cite with [@lamport1994], refer to @fig:example,
-@tbl:example, @eq:example, and @sec:method.
+Write in Markdown. Cite with [@lamport1994], refer to @tbl:example,
+@eq:example, and @sec:method. Figures are referenced the same way
+(e.g. `@fig:example`).
 
 # Method {#sec:method}
 
@@ -39,7 +40,7 @@ $$ E = mc^2 $$ {#eq:example}
 
 : Example table. {#tbl:example}
 
-<!-- 그림: figures/ 폴더에 올린 뒤 아래 줄의 주석을 풀어 쓰세요.
+<!-- 그림: figures/ 폴더에 올린 뒤 아래 줄의 주석을 풀고, 본문에서 @fig:example 로 참조하세요.
 ![Example figure.](figures/example.png){#fig:example width=90%}
 -->
 
