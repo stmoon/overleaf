@@ -74,10 +74,56 @@ export function errorMessage(err: unknown): string {
       return '요청이 너무 많습니다. 잠시 후 다시 시도하세요.'
     }
     const data = err.data as { error?: string } | undefined
-    if (data?.error) return data.error
+    if (data?.error) {
+      if (/not configured/.test(data.error)) return NO_PROVIDER_MESSAGE
+      return data.error
+    }
     return err.message
   }
   return err instanceof Error ? err.message : String(err)
+}
+
+export const NO_PROVIDER_MESSAGE =
+  'AI 키가 설정되지 않아 사용할 수 없습니다. 서버 관리자에게 deploy/.env 의 ANTHROPIC_API_KEY 또는 OPENAI_API_KEY 설정을 요청하세요.'
+
+export class NoProviderError extends Error {
+  constructor() {
+    super(NO_PROVIDER_MESSAGE)
+  }
+}
+
+let statusPromise: Promise<Record<Provider, boolean>> | null = null
+
+/** 서버에 키가 있는 AI 목록 (한 번만 묻고, 실패하면 다음에 다시 묻는다) */
+function availableProviders() {
+  if (!statusPromise) {
+    statusPromise = aiApi
+      .status()
+      .then(s => s.providers)
+      .catch(err => {
+        statusPromise = null
+        throw err
+      })
+  }
+  return statusPromise
+}
+
+/**
+ * 고른 AI 에 키가 없고 다른 AI 에는 키가 있으면 그쪽을 쓴다.
+ * 둘 다 없으면 NoProviderError.
+ */
+export async function usableProvider(): Promise<Provider> {
+  const preferred = getProvider()
+  let providers: Record<Provider, boolean>
+  try {
+    providers = await availableProviders()
+  } catch {
+    return preferred // 상태를 못 읽으면 일단 요청해 보고 서버 오류를 보여준다
+  }
+  if (providers[preferred]) return preferred
+  const other: Provider = preferred === 'anthropic' ? 'openai' : 'anthropic'
+  if (providers[other]) return other
+  throw new NoProviderError()
 }
 
 export const aiApi = {

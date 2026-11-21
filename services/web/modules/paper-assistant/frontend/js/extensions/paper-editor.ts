@@ -4,40 +4,31 @@
 //  - Mod-Alt-e: 선택 문단을 AI 패널에서 수정
 import {
   EditorView,
-  hoverTooltip,
   keymap,
+  showTooltip,
+  Tooltip,
   ViewPlugin,
   ViewUpdate,
 } from '@codemirror/view'
-import { Extension } from '@codemirror/state'
-import { aiApi, errorMessage, getProvider } from '../util/api'
+import { Extension, StateEffect, StateField } from '@codemirror/state'
+import { aiApi, errorMessage, usableProvider } from '../util/api'
 import { editorBridge, openPaperRailTab } from '../util/editor-bridge'
 
-let modifierDown = false
+// ---- Ctrl(⌘)+마우스 오버: 단어 뜻 ----
+// CodeMirror 의 hoverTooltip 은 "마우스가 움직일 때" 만 검사해서, 단어 위에 마우스를
+// 올려 둔 채 Ctrl 을 누르면 아무 일도 일어나지 않았다. 그래서 마우스 위치를 직접 기억하고
+//  - Ctrl(⌘)을 누른 채 마우스를 움직여 단어 위에 잠시 멈추거나
+//  - 단어 위에 마우스를 둔 채 Ctrl(⌘)을 누르면
+// 뜻을 보여준다. Ctrl 키는 편집기에 포커스가 없어도 받도록 window 에서 듣는다.
 
-const modifierTracker = EditorView.domEventHandlers({
-  mousemove(event) {
-    modifierDown = event.ctrlKey || event.metaKey
-    return false
-  },
-  keydown(event) {
-    if (event.key === 'Control' || event.key === 'Meta') modifierDown = true
-    return false
-  },
-  keyup(event) {
-    if (event.key === 'Control' || event.key === 'Meta') modifierDown = false
-    return false
-  },
-  blur() {
-    modifierDown = false
-    return false
-  },
-})
+type DefineTarget = { from: number; to: number; word: string; sentence: string }
+
+const setDefinition = StateEffect.define<DefineTarget | null>()
 
 const definitionCache = new Map<string, string>()
 
 function sentenceAround(lineText: string, offset: number) {
-  // 문장 경계(. ? !)로 자르고, 너무 길면 단어 주변 300자
+  // 문장 경계(. ? !)로 자르고, 너무 길면 단어 주변 400자
   const before = lineText.slice(0, offset)
   const after = lineText.slice(offset)
   const start = Math.max(
@@ -55,54 +46,170 @@ function sentenceAround(lineText: string, offset: number) {
     : sentence
 }
 
-const definitionTooltip = hoverTooltip(
-  (view, pos) => {
-    if (!modifierDown) return null
-    const range = view.state.wordAt(pos)
-    if (!range) return null
-    const word = view.state.sliceDoc(range.from, range.to)
-    if (word.length < 2 || word.length > 60 || !/\p{L}/u.test(word)) {
-      return null
+function definitionTooltip(target: DefineTarget): Tooltip {
+  const { word, sentence } = target
+  const key = `${word.toLowerCase()}\u0000${sentence}`
+  return {
+    pos: target.from,
+    end: target.to,
+    above: true,
+    create() {
+      const dom = document.createElement('div')
+      dom.className = 'paper-define-tooltip'
+      const title = document.createElement('div')
+      title.className = 'paper-define-word'
+      title.textContent = word
+      const body = document.createElement('div')
+      body.className = 'paper-define-body'
+      dom.append(title, body)
+
+      const cached = definitionCache.get(key)
+      if (cached) {
+        body.textContent = cached
+      } else {
+        body.textContent = '뜻을 찾는 중…'
+        usableProvider()
+          .then(provider => aiApi.define({ provider, word, sentence }))
+          .then(result => {
+            definitionCache.set(key, result.text)
+            body.textContent = result.text
+          })
+          .catch(err => {
+            body.textContent = errorMessage(err)
+            dom.classList.add('paper-define-error')
+          })
+      }
+      return { dom }
+    },
+  }
+}
+
+const definitionField = StateField.define<{
+  target: DefineTarget
+  tooltip: Tooltip
+} | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setDefinition)) {
+        return effect.value
+          ? { target: effect.value, tooltip: definitionTooltip(effect.value) }
+          : null
+      }
     }
-    const line = view.state.doc.lineAt(pos)
-    const sentence = sentenceAround(line.text, range.from - line.from).trim()
-    const key = `${word.toLowerCase()}\u0000${sentence}`
+    return value && tr.docChanged ? null : value
+  },
+  provide: field => showTooltip.from(field, value => value?.tooltip ?? null),
+})
 
-    return {
-      pos: range.from,
-      end: range.to,
-      above: true,
-      create() {
-        const dom = document.createElement('div')
-        dom.className = 'paper-define-tooltip'
-        const title = document.createElement('div')
-        title.className = 'paper-define-word'
-        title.textContent = word
-        const body = document.createElement('div')
-        body.className = 'paper-define-body'
-        dom.append(title, body)
+function targetAt(view: EditorView, x: number, y: number): DefineTarget | null {
+  const pos = view.posAtCoords({ x, y }, false)
+  if (pos == null) return null
+  const range = view.state.wordAt(pos)
+  if (!range) return null
+  // 줄 끝 빈 곳 등 단어에서 멀리 떨어진 곳이면 무시
+  const start = view.coordsAtPos(range.from)
+  const end = view.coordsAtPos(range.to, -1)
+  if (!start || !end || x < start.left - 2 || x > end.right + 2) return null
+  if (y < start.top - 2 || y > start.bottom + 2) return null
+  const word = view.state.sliceDoc(range.from, range.to)
+  if (word.length < 2 || word.length > 60 || !/\p{L}/u.test(word)) return null
+  const line = view.state.doc.lineAt(range.from)
+  const sentence = sentenceAround(line.text, range.from - line.from).trim()
+  return { from: range.from, to: range.to, word, sentence }
+}
 
-        const cached = definitionCache.get(key)
-        if (cached) {
-          body.textContent = cached
-        } else {
-          body.textContent = '뜻을 찾는 중…'
-          aiApi
-            .define({ provider: getProvider(), word, sentence })
-            .then(result => {
-              definitionCache.set(key, result.text)
-              body.textContent = result.text
-            })
-            .catch(err => {
-              body.textContent = errorMessage(err)
-              dom.classList.add('paper-define-error')
-            })
-        }
-        return { dom }
-      },
+const HOVER_DELAY = 300
+
+const definitionController = ViewPlugin.fromClass(
+  class {
+    mouse: { x: number; y: number } | null = null
+    timer: number | null = null
+
+    constructor(readonly view: EditorView) {
+      window.addEventListener('keydown', this.onKeyDown, true)
+    }
+
+    destroy() {
+      window.removeEventListener('keydown', this.onKeyDown, true)
+      this.cancel()
+    }
+
+    cancel() {
+      if (this.timer != null) {
+        window.clearTimeout(this.timer)
+        this.timer = null
+      }
+    }
+
+    current() {
+      return this.view.state.field(definitionField, false)?.target ?? null
+    }
+
+    show(target: DefineTarget | null) {
+      const current = this.current()
+      if (
+        target &&
+        current &&
+        current.from === target.from &&
+        current.to === target.to
+      ) {
+        return
+      }
+      if (!target && !current) return
+      this.view.dispatch({ effects: setDefinition.of(target) })
+    }
+
+    lookupSoon(delay: number) {
+      this.cancel()
+      this.timer = window.setTimeout(() => {
+        this.timer = null
+        if (!this.mouse) return
+        const target = targetAt(this.view, this.mouse.x, this.mouse.y)
+        if (target) this.show(target)
+      }, delay)
+    }
+
+    onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        this.cancel()
+        this.show(null)
+        return
+      }
+      if ((event.key === 'Control' || event.key === 'Meta') && !event.repeat) {
+        if (this.mouse) this.lookupSoon(0)
+      }
+    }
+
+    onMouseMove(event: MouseEvent) {
+      this.mouse = { x: event.clientX, y: event.clientY }
+      if (event.ctrlKey || event.metaKey) {
+        this.lookupSoon(HOVER_DELAY)
+        return
+      }
+      this.cancel()
+      // Ctrl 없이 다른 곳으로 옮기면 닫는다 (뜻 풀이 위로 옮기는 것은 허용)
+      const current = this.current()
+      if (
+        current &&
+        !(event.target as HTMLElement | null)?.closest?.('.paper-define-tooltip')
+      ) {
+        const target = targetAt(this.view, event.clientX, event.clientY)
+        if (!target || target.from !== current.from) this.show(null)
+      }
     }
   },
-  { hoverTime: 400 }
+  {
+    eventObservers: {
+      mousemove(event) {
+        this.onMouseMove(event)
+      },
+      mouseleave() {
+        this.mouse = null
+        this.cancel()
+      },
+    },
+  }
 )
 
 const definitionTheme = EditorView.baseTheme({
@@ -157,8 +264,8 @@ function bridgePlugin(docName: string | null) {
 
 export const extension = (options: { docName?: string }): Extension => [
   bridgePlugin(options?.docName ?? null),
-  modifierTracker,
-  definitionTooltip,
+  definitionField,
+  definitionController,
   definitionTheme,
   rewriteKeymap,
 ]
