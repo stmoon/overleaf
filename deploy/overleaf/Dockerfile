@@ -20,9 +20,10 @@ RUN arch="$(dpkg --print-architecture)" \
  && pandoc --version | head -1
 
 # TeX Live 보강 — 기본 이미지는 scheme-basic 이라 저널 양식에 필요한 패키지가 없다.
-# IEEEtran(collection-publishers), MDPI 클래스가 쓰는 패키지(collection-latexextra) 등.
+# IEEEtran(collection-publishers), MDPI 클래스가 쓰는 패키지(collection-latexextra),
+# 한글(collection-langkorean: kotex·은/나눔 글꼴, xelatex·lualatex 용 xetexko·luatexko) 등.
 # 용량을 줄이려면 --build-arg TEXLIVE_COLLECTIONS="..." 로 조정.
-ARG TEXLIVE_COLLECTIONS="collection-latexrecommended collection-latexextra collection-publishers collection-fontsrecommended collection-mathscience collection-plaingeneric"
+ARG TEXLIVE_COLLECTIONS="collection-latexrecommended collection-latexextra collection-publishers collection-fontsrecommended collection-mathscience collection-plaingeneric collection-langkorean xetexko luatexko"
 ARG TEXLIVE_MIRROR=
 RUN if [ -n "${TEXLIVE_MIRROR}" ]; then tlmgr option repository "${TEXLIVE_MIRROR}"; fi \
  && tlmgr update --self \
