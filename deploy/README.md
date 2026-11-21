@@ -54,11 +54,21 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 10m;
+    client_max_body_size 500m;                 # OVERLEAF_MAX_UPLOAD_MB 와 맞춘다
   }
 }
 ```
 
 `.env`에서는 `OVERLEAF_SITE_URL=https://paper.example.ac.kr`, `OVERLEAF_BEHIND_PROXY=true`, `OVERLEAF_SECURE_COOKIE=true`로 둔다.
+
+## 업로드 크기
+
+압축 프로젝트(zip)·파일 업로드 한도는 `.env`의 `OVERLEAF_MAX_UPLOAD_MB`(기본 500)로 정한다.
+웹 설정, 컨테이너 안 nginx, history-v1 파일 한도가 모두 이 값을 따른다.
+바꾼 뒤에는 `docker compose up -d`로 컨테이너를 다시 만든다.
+
+- 앞단에 Nginx를 둘 때는 그 Nginx의 `client_max_body_size`도 같은 값 이상으로 올린다.
+- Git 커밋에는 파일 하나가 `PAPER_GIT_MAX_FILE_MB`(기본 20)보다 크면 빠진다. 큰 데이터 파일은 커밋에서 제외된다는 뜻이다.
 
 ## 업데이트
 

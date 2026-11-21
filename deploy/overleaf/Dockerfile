@@ -42,4 +42,6 @@ ENV MD2TEX_PATH=/paper/bin/md2tex.sh
 
 # 설정 덮어쓰기 (AI·Git 서비스 주소, 새 논문 메뉴)
 COPY paper-settings.js /etc/overleaf/paper-settings.js
+COPY upload-size.sh /etc/my_init.d/201_paper_upload_size.sh
+RUN chmod +x /etc/my_init.d/201_paper_upload_size.sh
 ENV OVERLEAF_CONFIG=/etc/overleaf/paper-settings.js
