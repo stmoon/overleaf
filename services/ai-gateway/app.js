@@ -26,6 +26,8 @@ export function loadConfig(env = process.env) {
     host: env.HOST || '0.0.0.0',
     serviceToken: env.AI_GATEWAY_TOKEN || '',
     anthropicKey: env.ANTHROPIC_API_KEY || '',
+    claudeCodeToken: env.CLAUDE_CODE_OAUTH_TOKEN || '',
+    claudeBin: env.CLAUDE_BIN || 'claude',
     openaiKey: env.OPENAI_API_KEY || '',
     anthropicModel: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
     openaiModel: env.OPENAI_MODEL || 'gpt-4.1',
@@ -262,7 +264,7 @@ export function createServer(config, { fetch: fetchImpl = globalThis.fetch, usag
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
       return sendJson(res, 200, {
         ok: true,
-        providers: { anthropic: Boolean(config.anthropicKey), openai: Boolean(config.openaiKey) },
+        providers: { anthropic: isConfigured(config, 'anthropic'), openai: isConfigured(config, 'openai') },
       })
     }
 

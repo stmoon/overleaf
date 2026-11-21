@@ -1,5 +1,14 @@
 // Raw-HTTP clients for Anthropic and OpenAI (no SDK: this service has zero
 // npm dependencies by design).
+//
+// Claude 는 두 가지 방식으로 부를 수 있다.
+//  - ANTHROPIC_API_KEY: Messages API 직접 호출 (사용량 과금)
+//  - CLAUDE_CODE_OAUTH_TOKEN: Claude Code CLI(`claude -p`)를 비대화로 실행
+//    (`claude setup-token` 으로 받은 구독 토큰, API 과금 없음). API 키가 없을 때 쓴다.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import Path from 'node:path'
 
 export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 export const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
@@ -108,6 +117,89 @@ export async function callAnthropic({ fetchImpl, config, system, messages }) {
   }
 }
 
+/** 대화 기록을 claude -p 에 넘길 한 덩어리 프롬프트로 */
+export function flattenMessages(messages) {
+  if (messages.length === 1) return messages[0].content
+  const turns = messages.map(m =>
+    `<${m.role === 'assistant' ? 'assistant' : 'user'}>\n${m.content}\n</${m.role === 'assistant' ? 'assistant' : 'user'}>`
+  )
+  return (
+    '아래는 지금까지의 대화다. 마지막 user 메시지에 답하라. 답만 쓰고 태그는 붙이지 마라.\n\n' +
+    turns.join('\n\n')
+  )
+}
+
+export async function callClaudeCode({ config, system, messages, spawnImpl = spawn }) {
+  const provider = 'anthropic'
+  // 빈 작업 폴더에서 실행: 프로젝트 CLAUDE.md·설정을 읽지 않게 한다
+  const cwd = await fs.mkdtemp(Path.join(os.tmpdir(), 'claude-gw-'))
+  const args = [
+    '-p',
+    '--output-format', 'json',
+    '--model', config.anthropicModel,
+    '--system-prompt', system,
+    '--tools', '',
+    '--max-turns', '1',
+    '--setting-sources', '',
+    '--strict-mcp-config',
+    '--disable-slash-commands',
+  ]
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME || os.tmpdir(),
+    CLAUDE_CODE_OAUTH_TOKEN: config.claudeCodeToken,
+    DISABLE_AUTOUPDATER: '1',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_TELEMETRY: '1',
+  }
+  try {
+    const { code, stdout, stderr } = await new Promise((resolve, reject) => {
+      const child = spawnImpl(config.claudeBin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+      let stdout = ''
+      let stderr = ''
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        reject(new ProviderError(`upstream timeout after ${config.timeoutMs}ms`, { provider }))
+      }, config.timeoutMs)
+      child.stdout.on('data', d => (stdout += d))
+      child.stderr.on('data', d => (stderr += d))
+      child.on('error', err => {
+        clearTimeout(timer)
+        reject(new ProviderError(`claude CLI failed to start: ${err.message}`, { provider }))
+      })
+      child.on('close', code => {
+        clearTimeout(timer)
+        resolve({ code, stdout, stderr })
+      })
+      child.stdin.end(flattenMessages(messages))
+    })
+    let data
+    try {
+      data = JSON.parse(stdout.trim().split('\n').pop())
+    } catch {
+      const detail = (stderr || stdout).trim().slice(0, 300)
+      throw new ProviderError(`claude CLI error (exit ${code}): ${detail}`, { provider })
+    }
+    if (data.is_error || data.subtype !== 'success') {
+      const detail = String(data.result || data.subtype || 'unknown error').slice(0, 300)
+      throw new ProviderError(`claude CLI error: ${detail}`, { provider })
+    }
+    const text = typeof data.result === 'string' ? data.result : ''
+    if (!text) throw new ProviderError('empty response from claude CLI', { provider })
+    const models = Object.keys(data.modelUsage || {})
+    return {
+      text,
+      model: models[0] || config.anthropicModel,
+      usage: {
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      },
+    }
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true })
+  }
+}
+
 export async function callOpenAI({ fetchImpl, config, system, messages }) {
   const provider = 'openai'
   const data = await postJson({
@@ -142,9 +234,14 @@ export async function callOpenAI({ fetchImpl, config, system, messages }) {
 }
 
 export function isConfigured(config, provider) {
-  return provider === 'anthropic' ? Boolean(config.anthropicKey) : Boolean(config.openaiKey)
+  return provider === 'anthropic'
+    ? Boolean(config.anthropicKey || config.claudeCodeToken)
+    : Boolean(config.openaiKey)
 }
 
 export function callProvider(provider, args) {
-  return provider === 'openai' ? callOpenAI(args) : callAnthropic(args)
+  if (provider === 'openai') return callOpenAI(args)
+  // API 키가 있으면 API, 없고 구독 토큰만 있으면 Claude Code CLI
+  if (!args.config.anthropicKey && args.config.claudeCodeToken) return callClaudeCode(args)
+  return callAnthropic(args)
 }
