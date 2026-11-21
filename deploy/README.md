@@ -44,7 +44,7 @@ server {
   server_name paper.example.ac.kr;
   ssl_certificate     /etc/letsencrypt/live/paper.example.ac.kr/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/paper.example.ac.kr/privkey.pem;
-  client_max_body_size 50m;
+  client_max_body_size 500m;   # OVERLEAF_MAX_UPLOAD_MB 와 맞춘다
   location / {
     proxy_pass http://127.0.0.1:8080;
     proxy_http_version 1.1;
@@ -54,7 +54,6 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 10m;
-    client_max_body_size 500m;                 # OVERLEAF_MAX_UPLOAD_MB 와 맞춘다
   }
 }
 ```
