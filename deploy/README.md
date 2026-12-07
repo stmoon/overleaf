@@ -12,6 +12,8 @@ Overleaf Community Edition을 고쳐서 만든 논문 작성 환경이다. 마�
 | `redis` | 실시간 편집·세션 | 공식 이미지 |
 | `ai-gateway` | Claude·ChatGPT 중계, 사용량 기록 | `services/ai-gateway/` |
 | `git-service` | 프로젝트별 Git 저장소, 커밋·브랜치·diff·latexdiff | `services/git-service/` |
+| `paper-reviewer` | PDF 읽기: 단어 뜻(Ctrl+마우스), 문장 해석(문장 클릭), 단어장 | [PaperReviewer](https://github.com/stmoon/PaperReviewer) 그대로 (`deploy/paper-reviewer/`) |
+| `grobid` | PaperReviewer 의 PDF 구조 분석 | 공식 이미지 |
 
 마크다운→LaTeX 변환 규칙(저널 템플릿, Pandoc 필터, `md2tex.sh`)은 `paper/` 한 곳에 있다.
 컴파일 서버와 git-service(latexdiff)는 같은 스크립트를 쓴다.
@@ -60,6 +62,26 @@ server {
 
 `.env`에서는 `OVERLEAF_SITE_URL=https://paper.example.ac.kr`, `OVERLEAF_BEHIND_PROXY=true`, `OVERLEAF_SECURE_COOKIE=true`로 둔다.
 
+## 단어 뜻과 PDF 읽기 (PaperReviewer 방식)
+
+- **편집기 Ctrl(⌘)+마우스**: 문서를 열면 ai-gateway 가 원고의 단어와 문장에 대해 뜻을 미리 만든다
+  (PaperReviewer `prep.py` 와 같은 방식: 문장별 어려운 단어 + 제목·초록 문맥의 논문 단어 목록).
+  Ctrl 을 누른 채 단어 위로 가면 서버에 묻지 않고 바로 단어 아래 말풍선으로 보여준다.
+  아직 준비되지 않은 단어만 0.3초 뒤 실시간으로 묻는다. 글을 고치면 5초 뒤 새 단어·문장만 더 준비한다.
+  결과는 `ai-usage` 볼륨의 `prep/<프로젝트 ID>.json`.
+- **PDF 읽기**: PDF 미리보기 오른쪽 아래 "PaperReviewer로 읽기" 버튼이 지금 PDF 를 PaperReviewer 에 올리고
+  새 탭으로 연다. 단어 뜻·문장 해석·단어장·질문은 PaperReviewer 기능 그대로다. 같은 PDF 는 같은 논문으로 열린다.
+  PaperReviewer 는 로그인 기능이 없으므로 tailnet 안에서만 연다:
+
+  ```bash
+  tailscale serve --bg --https=8444 http://127.0.0.1:8000
+  # .env
+  PAPER_REVIEWER_PUBLIC_URL=https://<기기>.<tailnet>.ts.net:8444
+  PAPER_REVIEWER_HOSTS=<기기>.<tailnet>.ts.net
+  ```
+
+  PaperReviewer 버전은 `build.sh` 의 `PAPER_REVIEWER_REF`(커밋)로 고정한다. 새 버전: `PAPER_REVIEWER_REF=<커밋> ./build.sh reviewer`.
+
 ## 업로드 크기
 
 압축 프로젝트(zip)·파일 업로드 한도는 `.env`의 `OVERLEAF_MAX_UPLOAD_MB`(기본 500)로 정한다.
@@ -73,9 +95,20 @@ server {
 
 ```bash
 git pull
-./build.sh                 # 바뀐 부분만: ./build.sh overleaf | services
+./build.sh                 # 전체
 docker compose up -d
 ```
+
+바뀐 부분만 빌드할 때:
+
+| 바꾼 곳 | 명령 |
+|---|---|
+| `services/web` (화면·편집기·paper-assistant 모듈) | `./build.sh ce && ./build.sh overleaf` |
+| `deploy/overleaf`, `paper/` (Pandoc·템플릿·TeX 패키지) | `./build.sh overleaf` |
+| `services/ai-gateway`, `services/git-service` | `./build.sh services` |
+| PaperReviewer 버전 | `./build.sh reviewer` |
+
+`./build.sh overleaf` 는 이미 만든 `paper/overleaf-ce` 위에 얹기만 하므로 웹 코드 변경이 들어가지 않는다.
 
 ## 개발
 

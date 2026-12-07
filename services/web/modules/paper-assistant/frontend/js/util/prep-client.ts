@@ -1,0 +1,96 @@
+// 미리 준비한 단어 뜻을 받아 두고(PaperReviewer web/js/gloss.js 방식), 원고가 바뀌면
+// 아직 없는 단어·문장만 서버에 맡긴다. 준비 중이면 3초마다 진행률을 보고 다시 받는다.
+import { aiApi, PrepData, usableProvider } from './api'
+import { extract, normalizeSentence } from './prep-text'
+
+const POLL_MS = 3000
+
+let data: PrepData | null = null
+let loading: Promise<void> | null = null
+let pollTimer: number | null = null
+let syncing = false
+let pendingDoc: string | null = null
+
+async function load() {
+  try {
+    data = await aiApi.prep()
+  } catch {
+    // 준비 결과가 없어도 편집과 실시간 뜻은 된다
+  }
+}
+
+function ensureLoaded() {
+  if (!loading) loading = load()
+  return loading
+}
+
+function poll() {
+  if (pollTimer != null) return
+  pollTimer = window.setTimeout(async () => {
+    pollTimer = null
+    await load()
+    if (data?.status === 'running') poll()
+  }, POLL_MS)
+}
+
+/** 원고 전체 글을 받아 아직 없는 단어·문장의 준비를 맡긴다 */
+export async function syncPrep(doc: string) {
+  if (syncing) {
+    pendingDoc = doc
+    return
+  }
+  syncing = true
+  try {
+    await ensureLoaded()
+    const { context, words, sentences } = extract(doc)
+    const haveWords = data?.words || {}
+    const haveSentences = data?.sentences || {}
+    const todoWords = words.filter(w => !(w in haveWords))
+    const todoSentences = sentences.filter(s => !(s in haveSentences))
+    if (todoWords.length || todoSentences.length) {
+      const provider = await usableProvider()
+      await aiApi.startPrep({
+        provider,
+        context,
+        words: todoWords,
+        sentences: todoSentences,
+      })
+      await load()
+    }
+    if (data?.status === 'running') poll()
+  } catch {
+    // AI 가 설정되지 않았거나 서버 오류: Ctrl+마우스는 실시간으로 묻는다
+  } finally {
+    syncing = false
+    if (pendingDoc != null) {
+      const next = pendingDoc
+      pendingDoc = null
+      syncPrep(next)
+    }
+  }
+}
+
+export function prepStatus() {
+  return data
+    ? { status: data.status, done: data.done, total: data.total, error: data.error }
+    : null
+}
+
+/**
+ * 단어의 뜻: 그 문장의 어려운 단어 목록(구 포함)을 먼저, 없으면 논문 단어 목록.
+ * (PaperReviewer web/js/gloss.js wordMeaning 과 같은 순서)
+ */
+export function wordMeaning(
+  sentence: string | null,
+  word: string
+): { word: string; meaning: string } | null {
+  if (!data) return null
+  if (sentence) {
+    const gl = data.sentences[normalizeSentence(sentence)]
+    const re = new RegExp(`(^|[^A-Za-z])${word}([^A-Za-z]|$)`, 'i')
+    const g = gl?.find(([phrase]) => re.test(phrase))
+    if (g) return { word: g[0], meaning: g[1] }
+  }
+  const m = data.words[word.toLowerCase()]
+  return m ? { word, meaning: m } : null
+}

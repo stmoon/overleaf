@@ -1013,7 +1013,12 @@ module.exports = {
     pdfLogEntryHeaderActionComponents: [],
     pdfLogEntryComponents: [],
     pdfLogEntriesComponents: [],
-    pdfPreviewPromotions: [],
+    pdfPreviewPromotions: [
+      Path.resolve(
+        __dirname,
+        '../modules/paper-assistant/frontend/js/components/pdf-reader-button.tsx'
+      ),
+    ],
     diagnosticActions: [],
     sourceEditorCompletionSources: [],
     sourceEditorSymbolPalette: [],

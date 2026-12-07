@@ -129,7 +129,7 @@ export function flattenMessages(messages) {
   )
 }
 
-export async function callClaudeCode({ config, system, messages, spawnImpl = spawn }) {
+export async function callClaudeCode({ config, system, messages, schema, effort, spawnImpl = spawn }) {
   const provider = 'anthropic'
   // 빈 작업 폴더에서 실행: 프로젝트 CLAUDE.md·설정을 읽지 않게 한다
   const cwd = await fs.mkdtemp(Path.join(os.tmpdir(), 'claude-gw-'))
@@ -139,11 +139,15 @@ export async function callClaudeCode({ config, system, messages, spawnImpl = spa
     '--model', config.anthropicModel,
     '--system-prompt', system,
     '--tools', '',
-    '--max-turns', '1',
+    // 구조화된 답(--json-schema)은 형식을 맞추느라 한 번 더 도는 일이 있다
+    '--max-turns', schema ? '4' : '1',
     '--setting-sources', '',
     '--strict-mcp-config',
     '--disable-slash-commands',
   ]
+  // 구조화된 답(JSON Schema)과 생각 수준: 단어 뜻 미리 준비(prep)에서 쓴다
+  if (schema) args.push('--json-schema', JSON.stringify(schema))
+  if (effort) args.push('--effort', effort)
   const env = {
     PATH: process.env.PATH,
     HOME: process.env.HOME || os.tmpdir(),
@@ -184,7 +188,12 @@ export async function callClaudeCode({ config, system, messages, spawnImpl = spa
       const detail = String(data.result || data.subtype || 'unknown error').slice(0, 300)
       throw new ProviderError(`claude CLI error: ${detail}`, { provider })
     }
-    const text = typeof data.result === 'string' ? data.result : ''
+    const text =
+      schema && data.structured_output != null
+        ? JSON.stringify(data.structured_output)
+        : typeof data.result === 'string'
+          ? data.result
+          : ''
     if (!text) throw new ProviderError('empty response from claude CLI', { provider })
     const models = Object.keys(data.modelUsage || {})
     return {

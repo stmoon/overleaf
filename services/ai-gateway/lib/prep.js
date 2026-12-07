@@ -1,0 +1,333 @@
+// 단어 뜻 미리 준비 (PaperReviewer app/paperreviewer/prep.py 를 그대로 옮김)
+//  - 문장마다: 한국 대학원생이 모를 만한 단어·구(최대 8개)와 그 문장에서의 뜻(10자 이내)
+//  - 논문 전체 단어: 제목·초록을 함께 보내 이 논문 분야에서의 뜻(12자 이내)
+// 편집기는 이 결과를 받아 두었다가 Ctrl+마우스 때 서버에 묻지 않고 바로 보여준다.
+//
+// 저장: <prepDir>/<projectId>.json = {context, words: {소문자 단어: 뜻}, sentences: {문장: [[단어, 뜻], ...]},
+//        status, done, total, error}
+// 글이 바뀌면 편집기가 아직 없는 단어·문장만 다시 보낸다(이미 있는 것은 묻지 않는다).
+import fs from 'node:fs/promises'
+import Path from 'node:path'
+
+export const SENT_BATCH = 25
+export const WORD_BATCH = 150
+export const PARALLEL = 3
+export const MAX_GLOSSES = 8
+export const MAX_WORDS = 20000
+export const MAX_SENTENCES = 5000
+const MAX_SENTENCE_CHARS = 1000
+
+const JSON_ONLY =
+  '\nReply with the JSON object only: no code fences, no text before or after it.'
+
+export const SENT_SYSTEM =
+  'You help a Korean graduate student read an English academic paper (its Markdown or LaTeX source). ' +
+  'Sentences are given with their IDs in brackets like [s3]. For every sentence ID return:\n' +
+  '- glosses: the words or short phrases in that sentence a Korean graduate student may not know ' +
+  '(technical terms, uncommon words, idioms), at most 8. word is copied exactly as written in the ' +
+  'sentence; meaning is the Korean meaning in this context, at most 10 characters, no parentheses. ' +
+  'Never put math, LaTeX commands, citation keys or cross-references in glosses.\n' +
+  'Format: {"sentences": [{"id": "s1", "glosses": [{"word": "...", "meaning": "..."}]}]}' +
+  JSON_ONLY
+
+export const WORD_SYSTEM =
+  'You help a Korean graduate student read an English academic paper. For every given English word ' +
+  '(all appear in the paper), give its Korean meaning as used in this paper, at most 12 characters, no ' +
+  'parentheses. For acronyms give what they stand for or a short Korean description. Return every word ' +
+  'exactly as given.\n' +
+  'Format: {"words": [{"word": "...", "meaning": "..."}]}' +
+  JSON_ONLY
+
+export const SENT_SCHEMA = {
+  type: 'object',
+  required: ['sentences'],
+  properties: {
+    sentences: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'glosses'],
+        properties: {
+          id: { type: 'string' },
+          glosses: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['word', 'meaning'],
+              properties: { word: { type: 'string' }, meaning: { type: 'string' } },
+            },
+          },
+        },
+      },
+    },
+  },
+}
+
+export const WORD_SCHEMA = {
+  type: 'object',
+  required: ['words'],
+  properties: {
+    words: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['word', 'meaning'],
+        properties: { word: { type: 'string' }, meaning: { type: 'string' } },
+      },
+    },
+  },
+}
+
+const PROJECT_RE = /^[A-Za-z0-9_-]{1,64}$/
+const WORD_RE = /^[a-z]{2,40}$/
+
+export function validProjectId(id) {
+  return typeof id === 'string' && PROJECT_RE.test(id)
+}
+
+export function normalizeSentence(s) {
+  return String(s).replace(/\s+/g, ' ').trim()
+}
+
+/** 모델 답에서 JSON 객체를 꺼낸다 (코드 펜스나 앞뒤 글이 붙어도) */
+export function parseJsonLoose(text) {
+  const t = String(text).trim()
+  try {
+    return JSON.parse(t)
+  } catch {}
+  const a = t.indexOf('{')
+  const b = t.lastIndexOf('}')
+  if (a >= 0 && b > a) {
+    try {
+      return JSON.parse(t.slice(a, b + 1))
+    } catch {}
+  }
+  throw new Error('형식에 맞는 JSON 이 아닙니다')
+}
+
+export function validateWords(raw, wanted) {
+  const out = {}
+  for (const item of raw?.words || []) {
+    const word = String(item?.word || '').trim().toLowerCase()
+    const meaning = String(item?.meaning || '').trim()
+    if (wanted.has(word) && meaning) out[word] = meaning.slice(0, 40)
+  }
+  return out
+}
+
+/** ids: {s1: 문장} — 문장에 실제로 있는 단어만, 최대 8개 */
+export function validateSentences(raw, ids) {
+  const out = {}
+  for (const item of raw?.sentences || []) {
+    const text = ids[item?.id]
+    if (text === undefined) continue
+    const gl = []
+    const seen = new Set()
+    for (const g of item.glosses || []) {
+      const word = String(g?.word || '').trim()
+      const meaning = String(g?.meaning || '').trim()
+      if (word && meaning && text.includes(word) && !seen.has(word)) {
+        seen.add(word)
+        gl.push([word, meaning.slice(0, 40)])
+      }
+    }
+    out[text] = gl.slice(0, MAX_GLOSSES)
+  }
+  return out
+}
+
+function emptyData() {
+  return { context: '', words: {}, sentences: {}, status: 'idle', done: 0, total: 0, error: null }
+}
+
+export function createPrepStore(dir) {
+  const file = id => Path.join(dir, `${id}.json`)
+  return {
+    async read(id) {
+      try {
+        return { ...emptyData(), ...JSON.parse(await fs.readFile(file(id), 'utf8')) }
+      } catch {
+        return emptyData()
+      }
+    },
+    async write(id, data) {
+      await fs.mkdir(dir, { recursive: true })
+      const tmp = `${file(id)}.${process.pid}.tmp`
+      await fs.writeFile(tmp, JSON.stringify(data))
+      await fs.rename(tmp, file(id))
+    },
+  }
+}
+
+async function pool(jobs, n) {
+  let i = 0
+  await Promise.all(
+    Array.from({ length: Math.min(n, jobs.length) }, async () => {
+      while (i < jobs.length) await jobs[i++]()
+    })
+  )
+}
+
+/**
+ * ask({system, prompt, schema}) → 모델 답 텍스트 (JSON)
+ * 프로젝트 하나씩 처리한다(한 작업이 이미 PARALLEL 개를 동시에 묻는다).
+ */
+export function createPrep({ store, ask, logger = console }) {
+  const jobs = new Map() // projectId -> {words:Set, sentences:Set, provider}
+  let chain = Promise.resolve()
+
+  function clean(data, { words = [], sentences = [] }) {
+    const w = new Set()
+    for (const x of words) {
+      const word = String(x).toLowerCase()
+      if (WORD_RE.test(word) && !(word in data.words)) w.add(word)
+    }
+    const s = new Set()
+    for (const x of sentences) {
+      const text = normalizeSentence(x)
+      if (text.length >= 10 && text.length <= MAX_SENTENCE_CHARS && !(text in data.sentences)) {
+        s.add(text)
+      }
+    }
+    return {
+      words: [...w].slice(0, Math.max(0, MAX_WORDS - Object.keys(data.words).length)),
+      sentences: [...s].slice(0, Math.max(0, MAX_SENTENCES - Object.keys(data.sentences).length)),
+    }
+  }
+
+  async function run(projectId) {
+    const job = jobs.get(projectId)
+    const data = await store.read(projectId)
+    const save = () => store.write(projectId, data)
+    // 일하는 동안 들어온 것까지 다 할 때까지 돈다
+    while (job.words.size || job.sentences.size) {
+      const words = [...job.words].filter(w => !(w in data.words))
+      const sents = [...job.sentences].filter(s => !(s in data.sentences))
+      job.words.clear()
+      job.sentences.clear()
+      data.status = 'running'
+      data.error = null
+      data.total = words.length + sents.length
+      data.done = 0
+      await save()
+      const answered = new Map() // 답이 돌아온 묶음에 들어 있던 횟수
+      let fatal = null
+      let last = null
+      const head = data.context ? `Paper context:\n${data.context}` : ''
+
+      const askJson = async (system, prompt, schema) => {
+        if (fatal) return null
+        try {
+          return parseJsonLoose(await ask({ provider: job.provider, system, prompt, schema }))
+        } catch (err) {
+          if (err?.fatal) fatal = err.message
+          else last = err?.message || String(err)
+          return null
+        }
+      }
+      const progress = async () => {
+        data.done =
+          words.filter(w => w in data.words).length + sents.filter(s => s in data.sentences).length
+        await save()
+      }
+
+      for (let round = 0; round < 2 && !fatal; round++) {
+        const todoW = words.filter(w => !(w in data.words))
+        const todoS = sents.filter(s => !(s in data.sentences))
+        const tasks = []
+        for (let i = 0; i < todoW.length; i += WORD_BATCH) {
+          const batch = todoW.slice(i, i + WORD_BATCH)
+          tasks.push(async () => {
+            const raw = await askJson(
+              WORD_SYSTEM,
+              `${head}\n\nWords: ${batch.join(', ')}`,
+              WORD_SCHEMA
+            )
+            if (!raw) return
+            Object.assign(data.words, validateWords(raw, new Set(batch)))
+            for (const w of batch) answered.set(w, (answered.get(w) || 0) + 1)
+            await progress()
+          })
+        }
+        for (let i = 0; i < todoS.length; i += SENT_BATCH) {
+          const batch = todoS.slice(i, i + SENT_BATCH)
+          tasks.push(async () => {
+            const ids = {}
+            const lines = batch.map((s, k) => {
+              ids[`s${k + 1}`] = s
+              return `[s${k + 1}] ${s}`
+            })
+            const raw = await askJson(
+              SENT_SYSTEM,
+              `${head}\n\nSentences:\n${lines.join('\n')}`,
+              SENT_SCHEMA
+            )
+            if (!raw) return
+            Object.assign(data.sentences, validateSentences(raw, ids))
+            for (const s of batch) answered.set(s, (answered.get(s) || 0) + 1)
+            await progress()
+          })
+        }
+        await pool(tasks, PARALLEL)
+      }
+      // 두 번 물어도 답이 없는 것은 비워 두고 다시 묻지 않는다 (화면은 실시간으로 묻는다)
+      for (const w of words) if (!(w in data.words) && answered.get(w) >= 2) data.words[w] = ''
+      for (const s of sents) if (!(s in data.sentences) && answered.get(s) >= 2) data.sentences[s] = []
+      const missing = words.filter(w => !(w in data.words)).length + sents.filter(s => !(s in data.sentences)).length
+      data.error =
+        fatal ||
+        (missing
+          ? `${missing}개 항목의 뜻을 준비하지 못했습니다${last ? ` (${last})` : ''}. 다시 열면 빠진 것만 준비합니다`
+          : null)
+      data.status = data.error ? 'error' : 'done'
+      await progress()
+    }
+  }
+
+  return {
+    async get(projectId) {
+      const data = await store.read(projectId)
+      // 서버가 재시작되어 멈춘 작업: 다음에 편집기가 열 때 빠진 것만 다시 준비한다
+      if (data.status === 'running' && !jobs.has(projectId)) data.status = 'idle'
+      return data
+    },
+
+    /** 없는 것만 준비를 맡긴다. 이미 돌고 있으면 그 작업이 이어서 한다. */
+    async start(projectId, { provider = 'anthropic', context, words, sentences }) {
+      const data = await store.read(projectId)
+      if (typeof context === 'string' && context.trim()) {
+        const ctx = context.trim().slice(0, 4000)
+        if (ctx !== data.context) {
+          data.context = ctx
+          await store.write(projectId, data)
+        }
+      }
+      const todo = clean(data, { words, sentences })
+      let job = jobs.get(projectId)
+      if (job) {
+        todo.words.forEach(w => job.words.add(w))
+        todo.sentences.forEach(s => job.sentences.add(s))
+        job.provider = provider
+        return { status: 'running', queued: todo.words.length + todo.sentences.length }
+      }
+      if (!todo.words.length && !todo.sentences.length) {
+        return { status: data.status === 'running' ? 'done' : data.status, queued: 0 }
+      }
+      job = { words: new Set(todo.words), sentences: new Set(todo.sentences), provider }
+      jobs.set(projectId, job)
+      data.status = 'running'
+      await store.write(projectId, data)
+      chain = chain
+        .then(() => run(projectId))
+        .catch(async err => {
+          logger.error('[ai-gateway] prep failed', err)
+          const d = await store.read(projectId)
+          d.status = 'error'
+          d.error = `뜻 준비 중 오류가 발생했습니다: ${err?.message || err}`
+          await store.write(projectId, d).catch(() => {})
+        })
+        .finally(() => jobs.delete(projectId))
+      return { status: 'running', queued: todo.words.length + todo.sentences.length }
+    },
+  }
+}

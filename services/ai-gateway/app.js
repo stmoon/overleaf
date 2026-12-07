@@ -9,10 +9,12 @@ import {
 import {
   buildChatPrompt,
   buildDefinePrompt,
+  buildMeaningPrompt,
   buildRewritePrompt,
   stripWrappingFence,
 } from './lib/prompts.js'
 import { createUsageLog } from './lib/usage.js'
+import { createPrep, createPrepStore, validProjectId } from './lib/prep.js'
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024
 
@@ -33,6 +35,7 @@ export function loadConfig(env = process.env) {
     openaiModel: env.OPENAI_MODEL || 'gpt-4.1',
     anthropicFallbacks: (env.ANTHROPIC_FALLBACKS || 'auto').toLowerCase(),
     usageLogPath: env.USAGE_LOG_PATH || '/var/lib/ai-gateway/usage.jsonl',
+    prepDir: env.PREP_DIR || '/var/lib/ai-gateway/prep',
     maxTokens: int(env.AI_MAX_TOKENS, 4096),
     timeoutMs: int(env.AI_TIMEOUT_MS, 120000),
   }
@@ -178,7 +181,10 @@ function validateDefine(body) {
   if (word.length > 200) bad('word must be at most 200 characters')
   return {
     ...c,
-    prompt: buildDefinePrompt({ word: word.trim(), sentence: optString(body, 'sentence') }),
+    prompt: (body.brief === true ? buildMeaningPrompt : buildDefinePrompt)({
+      word: word.trim(),
+      sentence: optString(body, 'sentence'),
+    }),
     postprocess: t => t.trim(),
   }
 }
@@ -191,8 +197,85 @@ const AI_ROUTES = {
 
 // ---- server --------------------------------------------------------------
 
-export function createServer(config, { fetch: fetchImpl = globalThis.fetch, usageLog, logger = console } = {}) {
+export function createServer(
+  config,
+  { fetch: fetchImpl = globalThis.fetch, usageLog, logger = console, prep: prepImpl } = {}
+) {
   const usage = usageLog || createUsageLog(config.usageLogPath)
+
+  // 단어 뜻 미리 준비: 묶음 하나 = 모델 호출 하나, 사용량도 기록한다
+  const prep =
+    prepImpl ||
+    createPrep({
+      store: createPrepStore(config.prepDir),
+      logger,
+      async ask({ provider, system, prompt, schema }) {
+        const started = Date.now()
+        const entry = {
+          ts: new Date(started).toISOString(),
+          endpoint: '/v1/prep',
+          provider,
+          model: provider === 'openai' ? config.openaiModel : config.anthropicModel,
+          userId: null,
+          projectId: null,
+          inputTokens: 0,
+          outputTokens: 0,
+          ms: 0,
+          ok: false,
+        }
+        try {
+          const result = await callProvider(provider, {
+            fetchImpl,
+            config: { ...config, maxTokens: Math.max(config.maxTokens, 16000) },
+            system,
+            messages: [{ role: 'user', content: prompt }],
+            schema,
+            effort: 'low',
+          })
+          Object.assign(entry, {
+            ok: true,
+            model: result.model,
+            inputTokens: result.usage.inputTokens,
+            outputTokens: result.usage.outputTokens,
+          })
+          return result.text
+        } catch (err) {
+          entry.error = err?.message || String(err)
+          // 키가 틀렸거나 사용 한도: 이번 작업은 그만 묻는다
+          if (err instanceof ProviderError && [401, 403, 429].includes(err.status)) err.fatal = true
+          if (/usage limit|rate limit|not logged in|authenticat|invalid api key|oauth/i.test(entry.error)) err.fatal = true
+          throw err
+        } finally {
+          entry.ms = Date.now() - started
+          await usage.record(entry)
+        }
+      },
+    })
+
+  async function handlePrep(req, res, projectId) {
+    if (!validProjectId(projectId)) return sendJson(res, 400, { error: 'invalid project id' })
+    if (req.method === 'GET') return sendJson(res, 200, await prep.get(projectId))
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (err) {
+      return sendJson(res, err.status || 400, { error: err.message })
+    }
+    const provider = body.provider ?? 'anthropic'
+    if (!PROVIDERS.includes(provider)) return sendJson(res, 400, { error: 'invalid provider' })
+    if (!isConfigured(config, provider)) {
+      return sendJson(res, 503, { error: `provider '${provider}' is not configured` })
+    }
+    const list = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : [])
+    const result = await prep.start(projectId, {
+      provider,
+      context: typeof body.context === 'string' ? body.context : '',
+      words: list(body.words),
+      sentences: list(body.sentences),
+    })
+    return sendJson(res, 202, result)
+  }
 
   async function handleAi(req, res, endpoint, validate) {
     const started = Date.now()
@@ -278,6 +361,9 @@ export function createServer(config, { fetch: fetchImpl = globalThis.fetch, usag
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
       return handleAi(req, res, pathname, validate)
     }
+
+    const prepMatch = pathname.match(/^\/v1\/prep\/([^/]+)$/)
+    if (prepMatch) return handlePrep(req, res, decodeURIComponent(prepMatch[1]))
 
     if (pathname === '/v1/usage') {
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })

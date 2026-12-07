@@ -44,6 +44,16 @@ export type Commit = {
   parents: string[]
 }
 
+/** 미리 준비한 단어 뜻 (PaperReviewer prep.json 과 같은 모양) */
+export type PrepData = {
+  words: Record<string, string>
+  sentences: Record<string, [string, string][]>
+  status: 'idle' | 'running' | 'done' | 'error'
+  done: number
+  total: number
+  error: string | null
+}
+
 const PROVIDER_KEY = 'paper-ai-provider'
 
 export function getProvider(): Provider {
@@ -84,7 +94,7 @@ export function errorMessage(err: unknown): string {
 }
 
 export const NO_PROVIDER_MESSAGE =
-  'AI 키가 설정되지 않아 사용할 수 없습니다. 서버 관리자에게 deploy/.env 의 ANTHROPIC_API_KEY 또는 OPENAI_API_KEY 설정을 요청하세요.'
+  'AI 가 설정되지 않아 사용할 수 없습니다. 서버 관리자에게 deploy/.env 의 CLAUDE_CODE_OAUTH_TOKEN(Claude 구독 토큰) 또는 ANTHROPIC_API_KEY·OPENAI_API_KEY 설정을 요청하세요.'
 
 export class NoProviderError extends Error {
   constructor() {
@@ -143,8 +153,22 @@ export const aiApi = {
     context?: string
     format: 'markdown' | 'latex'
   }) => postJSON<AiResult>(`${base('ai')}/rewrite`, { body }),
-  define: (body: { provider: Provider; word: string; sentence?: string }) =>
-    postJSON<AiResult>(`${base('ai')}/define`, { body }),
+  define: (body: {
+    provider: Provider
+    word: string
+    sentence?: string
+    brief?: boolean
+  }) => postJSON<AiResult>(`${base('ai')}/define`, { body }),
+  prep: () => getJSON<PrepData>(`${base('ai')}/prep`),
+  startPrep: (body: {
+    provider: Provider
+    context: string
+    words: string[]
+    sentences: string[]
+  }) =>
+    postJSON<{ status: string; queued: number }>(`${base('ai')}/prep`, {
+      body,
+    }),
 }
 
 export const gitApi = {

@@ -43,6 +43,9 @@ services:
       GIT_SERVICE_URL: http://git-service:3090
       GIT_SERVICE_TOKEN: ${SERVICE_TOKEN}
       PAPER_GIT_MAX_FILE_MB: ${PAPER_GIT_MAX_FILE_MB:-20}
+      # PDF 읽기 (PaperReviewer). 브라우저가 여는 주소는 PAPER_REVIEWER_PUBLIC_URL
+      PAPER_REVIEWER_URL: http://paper-reviewer:8000
+      PAPER_REVIEWER_PUBLIC_URL: ${PAPER_REVIEWER_PUBLIC_URL:-http://127.0.0.1:8000}
 
   mongo:
     image: mongo:8.0
@@ -91,7 +94,30 @@ services:
     environment:
       GIT_SERVICE_TOKEN: ${SERVICE_TOKEN}
 
+  # ---- PDF 읽기: PaperReviewer (https://github.com/stmoon/PaperReviewer 그대로) ----
+  # 단어 뜻(Ctrl+마우스), 문장 해석(문장 클릭), 단어장, Claude 질문.
+  # 로그인 기능이 없으므로 이 컴퓨터(127.0.0.1)와 tailnet 으로만 연다 (README 참고).
+  grobid:
+    image: grobid/grobid:0.9.1-crf
+    restart: unless-stopped
+    expose: ["8070"]
+
+  paper-reviewer:
+    image: ${PAPER_REVIEWER_IMAGE:-paper/paper-reviewer:latest}
+    restart: unless-stopped
+    depends_on: [grobid]
+    ports:
+      - "127.0.0.1:${PAPER_REVIEWER_PORT:-8000}:8000"
+    volumes:
+      - reviewer-data:/data
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      PR_MODEL: ${PAPER_REVIEWER_MODEL:-claude-opus-5-5}
+      # overleaf 가 내부망으로 PDF 를 올릴 때 쓰는 이름(paper-reviewer)과 외부 접속 이름
+      PR_ALLOWED_HOSTS: paper-reviewer,${PAPER_REVIEWER_HOSTS:-}
+
 volumes:
+  reviewer-data:
   overleaf-data:
   mongo-data:
   redis-data:

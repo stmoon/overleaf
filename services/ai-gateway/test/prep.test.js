@@ -1,0 +1,111 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import Path from 'node:path'
+import {
+  createPrep,
+  createPrepStore,
+  parseJsonLoose,
+  validateSentences,
+  validateWords,
+} from '../lib/prep.js'
+
+async function tmpStore() {
+  return createPrepStore(await fs.mkdtemp(Path.join(os.tmpdir(), 'prep-test-')))
+}
+
+async function waitDone(prep, id) {
+  for (let i = 0; i < 200; i++) {
+    const d = await prep.get(id)
+    if (d.status === 'done' || d.status === 'error') return d
+    await new Promise(r => setTimeout(r, 5))
+  }
+  throw new Error('timeout')
+}
+
+// 가짜 모델: 단어는 "뜻:<단어>", 문장은 첫 단어를 어려운 단어로
+function fakeAsk(calls) {
+  return async ({ system, prompt }) => {
+    calls.push(system.includes('Sentences are given') ? 'sent' : 'word')
+    if (system.includes('Sentences are given')) {
+      const sentences = [...prompt.matchAll(/^\[(s\d+)\] (\S+)/gm)].map(m => ({
+        id: m[1],
+        glosses: [{ word: m[2], meaning: `뜻:${m[2]}` }, { word: 'notinsentence', meaning: 'x' }],
+      }))
+      return '```json\n' + JSON.stringify({ sentences }) + '\n```'
+    }
+    const words = prompt.split('Words: ')[1].split(', ').map(w => ({ word: w, meaning: `뜻:${w}` }))
+    return JSON.stringify({ words })
+  }
+}
+
+describe('prep', () => {
+  it('parses JSON wrapped in fences or text', () => {
+    assert.deepEqual(parseJsonLoose('답: {"a":1} 끝'), { a: 1 })
+    assert.throws(() => parseJsonLoose('없음'))
+  })
+
+  it('keeps only glosses that appear in the sentence, and only asked words', () => {
+    const out = validateSentences(
+      { sentences: [{ id: 's1', glosses: [{ word: 'robust', meaning: '강건한' }, { word: 'zzz', meaning: 'x' }] }] },
+      { s1: 'The method is robust to noise.' }
+    )
+    assert.deepEqual(out, { 'The method is robust to noise.': [['robust', '강건한']] })
+    assert.deepEqual(validateWords({ words: [{ word: 'Robust', meaning: '강건한' }, { word: 'x', meaning: 'y' }] }, new Set(['robust'])), { robust: '강건한' })
+  })
+
+  it('prepares missing words and sentences once, then asks only for new ones', async () => {
+    const calls = []
+    const prep = createPrep({ store: await tmpStore(), ask: fakeAsk(calls), logger: { error() {} } })
+    const s1 = 'Lidar odometry is robust to noise.'
+    await prep.start('p1', { context: 'Title: test', words: ['lidar', 'Robust', 'a', 'x1'], sentences: [s1] })
+    let d = await waitDone(prep, 'p1')
+    assert.equal(d.words.lidar, '뜻:lidar')
+    assert.equal(d.words.robust, '뜻:robust')
+    assert.equal(d.words.a, undefined) // 1글자는 묻지 않는다
+    assert.deepEqual(d.sentences[s1], [['Lidar', '뜻:Lidar']])
+    assert.equal(d.context, 'Title: test')
+    assert.equal(calls.length, 2)
+
+    const again = await prep.start('p1', { words: ['lidar', 'robust'], sentences: [s1] })
+    assert.equal(again.queued, 0)
+    assert.equal(calls.length, 2)
+
+    await prep.start('p1', { words: ['lidar', 'planner'], sentences: [] })
+    d = await waitDone(prep, 'p1')
+    assert.equal(d.words.planner, '뜻:planner')
+    assert.equal(calls.length, 3)
+  })
+
+  it('marks words left out twice as empty so they are not asked again', async () => {
+    const prep = createPrep({
+      store: await tmpStore(),
+      ask: async () => JSON.stringify({ words: [] }),
+      logger: { error() {} },
+    })
+    await prep.start('p2', { words: ['obscure'] })
+    const d = await waitDone(prep, 'p2')
+    assert.equal(d.words.obscure, '')
+    assert.equal(d.status, 'done')
+  })
+
+  it('stops on a fatal error and reports it', async () => {
+    let n = 0
+    const prep = createPrep({
+      store: await tmpStore(),
+      ask: async () => {
+        n++
+        const err = new Error('usage limit reached')
+        err.fatal = true
+        throw err
+      },
+      logger: { error() {} },
+    })
+    await prep.start('p3', { words: Array.from({ length: 400 }, (_, i) => `w${'a'.repeat(i % 20)}b${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`) })
+    const d = await waitDone(prep, 'p3')
+    assert.equal(d.status, 'error')
+    assert.match(d.error, /usage limit/)
+    assert.ok(n <= 3, `asked ${n} times`)
+  })
+})

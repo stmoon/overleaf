@@ -90,7 +90,7 @@ async function rewrite(req, res, next) {
 }
 
 async function define(req, res, next) {
-  const { word, sentence } = req.body || {}
+  const { word, sentence, brief } = req.body || {}
   if (!word || typeof word !== 'string' || word.length > 200) {
     return res.status(400).json({ error: '단어가 필요합니다.' })
   }
@@ -100,6 +100,7 @@ async function define(req, res, next) {
         provider: provider(req.body.provider),
         word,
         sentence: clip(sentence, 2000),
+        brief: brief === true,
         ...identity(req),
       },
       timeout: 60_000,
@@ -110,4 +111,46 @@ async function define(req, res, next) {
   }
 }
 
-export default { status, chat, rewrite, define }
+// 단어 뜻 미리 준비 (PaperReviewer 방식): 편집기가 아직 없는 단어·문장만 보낸다
+async function prepGet(req, res, next) {
+  try {
+    res.json(
+      await PaperServiceClient.ai(
+        'GET',
+        `/v1/prep/${encodeURIComponent(req.params.Project_id)}`,
+        { timeout: 10_000 }
+      )
+    )
+  } catch (err) {
+    sendServiceError(res, err, next)
+  }
+}
+
+async function prepStart(req, res, next) {
+  const { words, sentences, context } = req.body || {}
+  const strings = (v, max, each) =>
+    Array.isArray(v)
+      ? v.filter(x => typeof x === 'string' && x.length <= each).slice(0, max)
+      : []
+  try {
+    res.json(
+      await PaperServiceClient.ai(
+        'POST',
+        `/v1/prep/${encodeURIComponent(req.params.Project_id)}`,
+        {
+          body: {
+            provider: provider(req.body?.provider),
+            context: clip(context, 4000),
+            words: strings(words, 20_000, 40),
+            sentences: strings(sentences, 5000, 1000),
+          },
+          timeout: 10_000,
+        }
+      )
+    )
+  } catch (err) {
+    sendServiceError(res, err, next)
+  }
+}
+
+export default { status, chat, rewrite, define, prepGet, prepStart }

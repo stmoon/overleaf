@@ -51,6 +51,18 @@ export function buildRewritePrompt({ instruction, text, context, format }) {
   return { system, messages: [{ role: 'user', content: user }] }
 }
 
+// 짧은 뜻 (PaperReviewer 의 kind "meaning"): 미리 준비한 뜻이 없을 때 Ctrl+마우스 말풍선에 쓴다
+export function buildMeaningPrompt({ word, sentence }) {
+  const system =
+    BASE_SYSTEM +
+    '\n\nGive the Korean meaning of the given English word or phrase as used in the given ' +
+    'sentence (or in academic writing if no sentence is given), at most 12 characters, no ' +
+    'parentheses. For an acronym give what it stands for. Output the meaning only.'
+  let user = `<word>${word}</word>`
+  if (sentence) user += `\n<sentence>\n${sentence}\n</sentence>`
+  return { system, messages: [{ role: 'user', content: user }] }
+}
+
 export function buildDefinePrompt({ word, sentence }) {
   const system =
     BASE_SYSTEM +
