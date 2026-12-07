@@ -63,6 +63,16 @@ export function buildMeaningPrompt({ word, sentence }) {
   return { system, messages: [{ role: 'user', content: user }] }
 }
 
+// 문장 번역 (PaperReviewer 의 kind "translate"): 미리 준비한 번역이 없는 PDF 문장을 누를 때
+export function buildTranslatePrompt({ sentence }) {
+  const system =
+    BASE_SYSTEM +
+    '\n\nTranslate the given sentence from an English academic paper into natural Korean. The ' +
+    'sentence was extracted from a PDF, so math may appear as broken plain text; write it the way it ' +
+    'appears. Keep technical terms in English where Korean readers would. Output the translation only.'
+  return { system, messages: [{ role: 'user', content: `<sentence>\n${sentence}\n</sentence>` }] }
+}
+
 export function buildDefinePrompt({ word, sentence }) {
   const system =
     BASE_SYSTEM +

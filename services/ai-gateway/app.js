@@ -10,6 +10,7 @@ import {
   buildChatPrompt,
   buildDefinePrompt,
   buildMeaningPrompt,
+  buildTranslatePrompt,
   buildRewritePrompt,
   stripWrappingFence,
 } from './lib/prompts.js'
@@ -177,6 +178,11 @@ function validateRewrite(body) {
 
 function validateDefine(body) {
   const c = common(body)
+  if (body.kind === 'translate') {
+    const sentence = reqString(body, 'sentence')
+    if (sentence.length > 2000) bad('sentence must be at most 2000 characters')
+    return { ...c, prompt: buildTranslatePrompt({ sentence: sentence.trim() }), postprocess: t => t.trim() }
+  }
   const word = reqString(body, 'word')
   if (word.length > 200) bad('word must be at most 200 characters')
   return {

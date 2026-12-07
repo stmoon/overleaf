@@ -1016,7 +1016,7 @@ module.exports = {
     pdfPreviewPromotions: [
       Path.resolve(
         __dirname,
-        '../modules/paper-assistant/frontend/js/components/pdf-reader-button.tsx'
+        '../modules/paper-assistant/frontend/js/components/pdf-reading-help.tsx'
       ),
     ],
     diagnosticActions: [],
@@ -1029,6 +1029,13 @@ module.exports = {
     rootContextProviders: [],
     mainEditorLayoutModals: [],
     mainEditorLayoutPanels: [],
+    // 편집기·PDF 아래 패널 (paper-assistant: 문단 해석, Alt+Enter 전체 화면)
+    mainEditorBottomPanels: [
+      Path.resolve(
+        __dirname,
+        '../modules/paper-assistant/frontend/js/components/reading-panel.tsx'
+      ),
+    ],
     pythonRunner: [],
     langFeedbackLinkingWidgets: [],
     labsExperiments: [],

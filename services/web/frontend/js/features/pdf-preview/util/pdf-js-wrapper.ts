@@ -45,6 +45,9 @@ export default class PDFJSWrapper {
 
     this.linkService.setViewer(this.viewer)
 
+    // paper-assistant 모듈(PDF 단어 뜻·문장 해석)이 불러온 PDF 와 글 레이어에 닿을 수 있게 한다
+    ;(this.container as HTMLDivElement & { olPdfJsWrapper?: PDFJSWrapper }).olPdfJsWrapper = this
+
     this.pdfCachingTransportFactory = generatePdfCachingTransportFactory()
   }
 

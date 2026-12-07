@@ -21,6 +21,12 @@ const mainEditorLayoutPanels: Array<{
   path: string
 }> = importOverleafModules('mainEditorLayoutPanels')
 
+// 편집기·PDF 아래에 붙는 패널 (예: paper-assistant 문단 해석)
+const mainEditorBottomPanels: Array<{
+  import: { default: ElementType }
+  path: string
+}> = importOverleafModules('mainEditorBottomPanels')
+
 const mainEditorLayoutModalsModules: Array<{
   import: { default: ElementType }
   path: string
@@ -49,6 +55,16 @@ export default function MainLayout() {
       <Toolbar />
       <EditingPausedBanner />
       <div className="ide-redesign-body">
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+          }}
+        >
+        <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
         <PanelGroup
           autoSaveId="ide-redesign-outer-layout"
           direction="horizontal"
@@ -134,6 +150,11 @@ export default function MainLayout() {
             }
           )}
         </PanelGroup>
+        </div>
+        {mainEditorBottomPanels.map(({ import: { default: Component }, path }) => (
+          <Component key={path} />
+        ))}
+        </div>
       </div>
       {mainEditorLayoutModalsModules.map(
         ({ import: { default: Component }, path }) => (

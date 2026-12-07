@@ -90,17 +90,22 @@ async function rewrite(req, res, next) {
 }
 
 async function define(req, res, next) {
-  const { word, sentence, brief } = req.body || {}
-  if (!word || typeof word !== 'string' || word.length > 200) {
+  const { word, sentence, brief, kind } = req.body || {}
+  const translate = kind === 'translate'
+  if (translate && (typeof sentence !== 'string' || !sentence.trim())) {
+    return res.status(400).json({ error: '문장이 필요합니다.' })
+  }
+  if (!translate && (!word || typeof word !== 'string' || word.length > 200)) {
     return res.status(400).json({ error: '단어가 필요합니다.' })
   }
   try {
     const result = await PaperServiceClient.ai('POST', '/v1/define', {
       body: {
         provider: provider(req.body.provider),
-        word,
+        word: translate ? '-' : word,
         sentence: clip(sentence, 2000),
         brief: brief === true,
+        ...(translate ? { kind: 'translate' } : {}),
         ...identity(req),
       },
       timeout: 60_000,

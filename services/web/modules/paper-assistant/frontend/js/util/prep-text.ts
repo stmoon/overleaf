@@ -85,8 +85,10 @@ export function wordsOf(text: string): string[] {
 
 function isProse(block: string) {
   const first = block.trimStart()
-  if (/^(#|\||\\|<|```|~~~|---|\.\.\.|!\[|\$\$|%)/.test(first)) return false
-  return (first.match(WORD_RE) || []).length >= 4
+  if (/^(#|\||<|```|~~~|---|\.\.\.|!\[|\$\$|%)/.test(first)) return false
+  if (/&/.test(block) && /\\\\\s*$/m.test(block)) return false // LaTeX 표 줄
+  // LaTeX 명령으로 시작해도(\textbf{...} We ...) 명령을 뺀 글이 문장이면 본문
+  return wordsOf(block).length >= 3
 }
 
 /** 앞부분 YAML(--- ... ---)이 끝나는 줄 번호(0부터). 없으면 0 */
@@ -112,29 +114,43 @@ export function contextOf(doc: string) {
   return parts.join('\n').slice(0, 4000)
 }
 
-export type Extracted = { context: string; words: string[]; sentences: string[] }
+export type SourceSentence = { from: number; to: number; key: string }
+export type SourceParagraph = { from: number; to: number; sentences: SourceSentence[] }
 
-export function extract(doc: string): Extracted {
+/**
+ * 원고의 본문 문단과 문장 (문서 안 위치 포함). 준비(extract)·Ctrl+마우스·문단 해석 패널·PDF 문장 찾기가
+ * 모두 이 규칙을 쓴다 → 같은 문장이 같은 키를 갖는다.
+ */
+export function paragraphsOf(doc: string): SourceParagraph[] {
   const lines = doc.split('\n')
-  const words = new Set<string>()
-  const sentences = new Set<string>()
-  const fmEnd = frontMatterEnd(lines)
-  for (const w of wordsOf(lines.slice(0, fmEnd).join('\n'))) words.add(w)
-
-  let block: string[] = []
+  const starts: number[] = []
+  let pos = 0
+  for (const line of lines) {
+    starts.push(pos)
+    pos += line.length + 1
+  }
+  const out: SourceParagraph[] = []
+  let first = -1
+  let last = -1
   let inFence = false
   let inComment = false
   const flush = () => {
-    const text = block.join('\n')
-    block = []
-    for (const w of wordsOf(text)) words.add(w)
+    if (first < 0) return
+    const from = starts[first]
+    const to = starts[last] + lines[last].length
+    first = -1
+    const text = doc.slice(from, to)
     if (!isProse(text)) return
+    const sentences: SourceSentence[] = []
     for (const s of splitSentences(text)) {
       const key = normalizeSentence(s.text)
-      if (key.length >= 10 && wordsOf(key).length >= 2) sentences.add(key)
+      if (key.length >= 10 && wordsOf(key).length >= 2) {
+        sentences.push({ from: from + s.from, to: from + s.to, key })
+      }
     }
+    if (sentences.length) out.push({ from, to, sentences })
   }
-  for (let i = fmEnd; i < lines.length; i++) {
+  for (let i = frontMatterEnd(lines); i < lines.length; i++) {
     const line = lines[i]
     if (/^\s*(```|~~~)/.test(line)) {
       flush()
@@ -147,9 +163,44 @@ export function extract(doc: string): Extracted {
       inComment = !line.includes('-->')
       continue
     }
+    // LaTeX 주석 줄과 \begin / \end / \section 같은 명령 줄은 문단을 끊는다
+    if (/^\s*%/.test(line) || /^\s*\\(begin|end|section|subsection|subsubsection|paragraph|chapter|item|label|caption|maketitle|title|author)\b/.test(line)) {
+      flush()
+      continue
+    }
     if (!line.trim()) flush()
-    else block.push(line)
+    else {
+      if (first < 0) first = i
+      last = i
+    }
   }
   flush()
+  return out
+}
+
+/** 위치가 든 문단 (없으면 null) */
+export function paragraphAt(paragraphs: SourceParagraph[], pos: number) {
+  return paragraphs.find(p => pos >= p.from && pos <= p.to) || null
+}
+
+export type Extracted = { context: string; words: string[]; sentences: string[] }
+
+export function extract(doc: string): Extracted {
+  const lines = doc.split('\n')
+  const words = new Set<string>()
+  const fmEnd = frontMatterEnd(lines)
+  // 단어: 코드 블록·주석을 뺀 모든 글 (앞부분 YAML 의 제목·초록 포함)
+  let inFence = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (i >= fmEnd && /^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence || /^\s*(%|<!--)/.test(line)) continue
+    for (const w of wordsOf(line)) words.add(w)
+  }
+  const sentences = new Set<string>()
+  for (const p of paragraphsOf(doc)) for (const s of p.sentences) sentences.add(s.key)
   return { context: contextOf(doc), words: [...words], sentences: [...sentences] }
 }

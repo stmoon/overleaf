@@ -1,9 +1,9 @@
 // 단어 뜻 미리 준비 (PaperReviewer app/paperreviewer/prep.py 를 그대로 옮김)
-//  - 문장마다: 한국 대학원생이 모를 만한 단어·구(최대 8개)와 그 문장에서의 뜻(10자 이내)
+//  - 원고(LaTeX/Markdown) 문장마다: 한국어 번역 + 모를 만한 단어·구(최대 8개)와 그 문장에서의 뜻(10자 이내)
 //  - 논문 전체 단어: 제목·초록을 함께 보내 이 논문 분야에서의 뜻(12자 이내)
 // 편집기는 이 결과를 받아 두었다가 Ctrl+마우스 때 서버에 묻지 않고 바로 보여준다.
 //
-// 저장: <prepDir>/<projectId>.json = {context, words: {소문자 단어: 뜻}, sentences: {문장: [[단어, 뜻], ...]},
+// 저장: <prepDir>/<projectId>.json = {context, words: {소문자 단어: 뜻}, sentences: {문장: {tr: 번역, gl: [[단어, 뜻], ...]}},
 //        status, done, total, error}
 // 글이 바뀌면 편집기가 아직 없는 단어·문장만 다시 보낸다(이미 있는 것은 묻지 않는다).
 import fs from 'node:fs/promises'
@@ -22,12 +22,15 @@ const JSON_ONLY =
 
 export const SENT_SYSTEM =
   'You help a Korean graduate student read an English academic paper (its Markdown or LaTeX source). ' +
-  'Sentences are given with their IDs in brackets like [s3]. For every sentence ID return:\n' +
+  'Sentences are given with their IDs in brackets like [s3], in reading order. For every sentence ID return:\n' +
+  '- translation: a natural Korean translation of that one sentence, using the others only for context. ' +
+  'Keep technical terms in English where Korean readers would. Keep math as LaTeX between $ signs; ' +
+  'turn citation keys and cross-references into short readable forms (e.g. [1], 그림 1).\n' +
   '- glosses: the words or short phrases in that sentence a Korean graduate student may not know ' +
   '(technical terms, uncommon words, idioms), at most 8. word is copied exactly as written in the ' +
   'sentence; meaning is the Korean meaning in this context, at most 10 characters, no parentheses. ' +
   'Never put math, LaTeX commands, citation keys or cross-references in glosses.\n' +
-  'Format: {"sentences": [{"id": "s1", "glosses": [{"word": "...", "meaning": "..."}]}]}' +
+  'Format: {"sentences": [{"id": "s1", "translation": "...", "glosses": [{"word": "...", "meaning": "..."}]}]}' +
   JSON_ONLY
 
 export const WORD_SYSTEM =
@@ -46,9 +49,10 @@ export const SENT_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['id', 'glosses'],
+        required: ['id', 'translation', 'glosses'],
         properties: {
           id: { type: 'string' },
+          translation: { type: 'string' },
           glosses: {
             type: 'array',
             items: {
@@ -115,12 +119,13 @@ export function validateWords(raw, wanted) {
   return out
 }
 
-/** ids: {s1: 문장} — 문장에 실제로 있는 단어만, 최대 8개 */
+/** ids: {s1: 문장} → {문장: {tr: 번역, gl: [[단어, 뜻]]}}. 번역이 없는 답은 버리고, 문장에 없는 단어는 뺀다 */
 export function validateSentences(raw, ids) {
   const out = {}
   for (const item of raw?.sentences || []) {
     const text = ids[item?.id]
-    if (text === undefined) continue
+    const tr = String(item?.translation || '').trim()
+    if (text === undefined || !tr) continue
     const gl = []
     const seen = new Set()
     for (const g of item.glosses || []) {
@@ -131,7 +136,7 @@ export function validateSentences(raw, ids) {
         gl.push([word, meaning.slice(0, 40)])
       }
     }
-    out[text] = gl.slice(0, MAX_GLOSSES)
+    out[text] = { tr: tr.slice(0, 2000), gl: gl.slice(0, MAX_GLOSSES) }
   }
   return out
 }
@@ -145,7 +150,11 @@ export function createPrepStore(dir) {
   return {
     async read(id) {
       try {
-        return { ...emptyData(), ...JSON.parse(await fs.readFile(file(id), 'utf8')) }
+        const data = { ...emptyData(), ...JSON.parse(await fs.readFile(file(id), 'utf8')) }
+        // 예전 모양(번역 없이 [[단어, 뜻]])은 버린다: 다음에 열 때 번역과 함께 다시 준비한다
+        for (const [k, v] of Object.entries(data.sentences)) if (Array.isArray(v)) delete data.sentences[k]
+        delete data.pdf
+        return data
       } catch {
         return emptyData()
       }
@@ -227,7 +236,8 @@ export function createPrep({ store, ask, logger = console }) {
       }
       const progress = async () => {
         data.done =
-          words.filter(w => w in data.words).length + sents.filter(s => s in data.sentences).length
+          words.filter(w => w in data.words).length +
+          sents.filter(s => s in data.sentences).length
         await save()
       }
 
@@ -272,8 +282,12 @@ export function createPrep({ store, ask, logger = console }) {
       }
       // 두 번 물어도 답이 없는 것은 비워 두고 다시 묻지 않는다 (화면은 실시간으로 묻는다)
       for (const w of words) if (!(w in data.words) && answered.get(w) >= 2) data.words[w] = ''
-      for (const s of sents) if (!(s in data.sentences) && answered.get(s) >= 2) data.sentences[s] = []
-      const missing = words.filter(w => !(w in data.words)).length + sents.filter(s => !(s in data.sentences)).length
+      for (const s of sents) {
+        if (!(s in data.sentences) && answered.get(s) >= 2) data.sentences[s] = { tr: '', gl: [] }
+      }
+      const missing =
+        words.filter(w => !(w in data.words)).length +
+        sents.filter(s => !(s in data.sentences)).length
       data.error =
         fatal ||
         (missing
@@ -303,17 +317,22 @@ export function createPrep({ store, ask, logger = console }) {
         }
       }
       const todo = clean(data, { words, sentences })
+      const queued = todo.words.length + todo.sentences.length
       let job = jobs.get(projectId)
       if (job) {
         todo.words.forEach(w => job.words.add(w))
         todo.sentences.forEach(s => job.sentences.add(s))
         job.provider = provider
-        return { status: 'running', queued: todo.words.length + todo.sentences.length }
+        return { status: 'running', queued }
       }
-      if (!todo.words.length && !todo.sentences.length) {
+      if (!queued) {
         return { status: data.status === 'running' ? 'done' : data.status, queued: 0 }
       }
-      job = { words: new Set(todo.words), sentences: new Set(todo.sentences), provider }
+      job = {
+        words: new Set(todo.words),
+        sentences: new Set(todo.sentences),
+        provider,
+      }
       jobs.set(projectId, job)
       data.status = 'running'
       await store.write(projectId, data)
@@ -327,7 +346,7 @@ export function createPrep({ store, ask, logger = console }) {
           await store.write(projectId, d).catch(() => {})
         })
         .finally(() => jobs.delete(projectId))
-      return { status: 'running', queued: todo.words.length + todo.sentences.length }
+      return { status: 'running', queued }
     },
   }
 }

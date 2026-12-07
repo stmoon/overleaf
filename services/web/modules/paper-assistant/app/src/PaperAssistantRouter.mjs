@@ -6,8 +6,6 @@ import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
 import PaperAiController from './PaperAiController.mjs'
 import PaperGitController from './PaperGitController.mjs'
 import PaperProjectController from './PaperProjectController.mjs'
-import PaperReaderController from './PaperReaderController.mjs'
-import express from 'express'
 
 const rateLimiters = {
   ai: new RateLimiter('paper-ai', { points: 60, duration: 60 }),
@@ -18,7 +16,6 @@ const rateLimiters = {
     duration: 60,
   }),
   newPaper: new RateLimiter('paper-new', { points: 20, duration: 60 }),
-  reader: new RateLimiter('paper-reader', { points: 20, duration: 60 }),
 }
 
 export default {
@@ -71,16 +68,6 @@ export default {
       read,
       limit('define'),
       PaperAiController.prepStart
-    )
-
-    // PDF 읽기: 컴파일된 PDF 를 PaperReviewer 에 올린다 (본문은 PDF 그대로)
-    webRouter.post(
-      '/project/:Project_id/paper/reader',
-      login,
-      read,
-      limit('reader'),
-      express.raw({ type: 'application/pdf', limit: '50mb' }),
-      PaperReaderController.open
     )
 
     // Git

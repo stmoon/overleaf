@@ -31,6 +31,7 @@ function fakeAsk(calls) {
     if (system.includes('Sentences are given')) {
       const sentences = [...prompt.matchAll(/^\[(s\d+)\] (\S+)/gm)].map(m => ({
         id: m[1],
+        translation: `번역:${m[2]}`,
         glosses: [{ word: m[2], meaning: `뜻:${m[2]}` }, { word: 'notinsentence', meaning: 'x' }],
       }))
       return '```json\n' + JSON.stringify({ sentences }) + '\n```'
@@ -48,10 +49,10 @@ describe('prep', () => {
 
   it('keeps only glosses that appear in the sentence, and only asked words', () => {
     const out = validateSentences(
-      { sentences: [{ id: 's1', glosses: [{ word: 'robust', meaning: '강건한' }, { word: 'zzz', meaning: 'x' }] }] },
+      { sentences: [{ id: 's1', translation: '강건하다', glosses: [{ word: 'robust', meaning: '강건한' }, { word: 'zzz', meaning: 'x' }] }] },
       { s1: 'The method is robust to noise.' }
     )
-    assert.deepEqual(out, { 'The method is robust to noise.': [['robust', '강건한']] })
+    assert.deepEqual(out, { 'The method is robust to noise.': { tr: '강건하다', gl: [['robust', '강건한']] } })
     assert.deepEqual(validateWords({ words: [{ word: 'Robust', meaning: '강건한' }, { word: 'x', meaning: 'y' }] }, new Set(['robust'])), { robust: '강건한' })
   })
 
@@ -64,7 +65,7 @@ describe('prep', () => {
     assert.equal(d.words.lidar, '뜻:lidar')
     assert.equal(d.words.robust, '뜻:robust')
     assert.equal(d.words.a, undefined) // 1글자는 묻지 않는다
-    assert.deepEqual(d.sentences[s1], [['Lidar', '뜻:Lidar']])
+    assert.deepEqual(d.sentences[s1], { tr: '번역:Lidar', gl: [['Lidar', '뜻:Lidar']] })
     assert.equal(d.context, 'Title: test')
     assert.equal(calls.length, 2)
 
@@ -107,5 +108,36 @@ describe('prep', () => {
     assert.equal(d.status, 'error')
     assert.match(d.error, /usage limit/)
     assert.ok(n <= 3, `asked ${n} times`)
+  })
+})
+
+describe('문장 번역 + 어려운 단어', () => {
+  it('validateSentences: 번역이 없는 답은 버리고, 문장에 없는 단어는 뺀다', () => {
+    const ids = { s1: 'Odometry drifts over time.', s2: 'Second sentence here.' }
+    const out = validateSentences(
+      {
+        sentences: [
+          { id: 's1', translation: ' 오도메트리는 시간이 지나며 표류한다. ', glosses: [{ word: 'drifts', meaning: '표류하다' }, { word: 'nope', meaning: 'x' }] },
+          { id: 's2', translation: '', glosses: [] },
+          { id: 's9', translation: '없는 문장', glosses: [] },
+        ],
+      },
+      ids
+    )
+    assert.deepEqual(out, {
+      'Odometry drifts over time.': { tr: '오도메트리는 시간이 지나며 표류한다.', gl: [['drifts', '표류하다']] },
+    })
+  })
+
+  it('예전 모양(번역 없는 [[단어, 뜻]])은 읽을 때 버려 다시 준비한다', async () => {
+    const dir = await fs.mkdtemp(Path.join(os.tmpdir(), 'prep-old-'))
+    await fs.writeFile(
+      Path.join(dir, 'p1.json'),
+      JSON.stringify({ words: { a: 'b' }, sentences: { 'Old sentence here.': [['Old', '옛']] }, pdf: { x: {} } })
+    )
+    const d = await createPrepStore(dir).read('p1')
+    assert.deepEqual(d.sentences, {})
+    assert.equal(d.pdf, undefined)
+    assert.deepEqual(d.words, { a: 'b' })
   })
 })

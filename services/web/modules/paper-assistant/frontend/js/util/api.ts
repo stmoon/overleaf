@@ -47,7 +47,8 @@ export type Commit = {
 /** 미리 준비한 단어 뜻 (PaperReviewer prep.json 과 같은 모양) */
 export type PrepData = {
   words: Record<string, string>
-  sentences: Record<string, [string, string][]>
+  /** 원고 문장: 번역(tr)과 어려운 단어(gl) */
+  sentences: Record<string, { tr: string; gl: [string, string][] }>
   status: 'idle' | 'running' | 'done' | 'error'
   done: number
   total: number
@@ -158,6 +159,7 @@ export const aiApi = {
     word: string
     sentence?: string
     brief?: boolean
+    kind?: 'translate'
   }) => postJSON<AiResult>(`${base('ai')}/define`, { body }),
   prep: () => getJSON<PrepData>(`${base('ai')}/prep`),
   startPrep: (body: {

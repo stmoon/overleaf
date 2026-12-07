@@ -10,10 +10,20 @@ let loading: Promise<void> | null = null
 let pollTimer: number | null = null
 let syncing = false
 let pendingDoc: string | null = null
+const listeners = new Set<() => void>()
+
+/** 준비 결과가 새로 들어올 때마다 부른다 (PDF 의 "해석 준비 N%" 표시) */
+export function onPrepChange(fn: () => void) {
+  listeners.add(fn)
+  return () => {
+    listeners.delete(fn)
+  }
+}
 
 async function load() {
   try {
     data = await aiApi.prep()
+    listeners.forEach(fn => fn())
   } catch {
     // 준비 결과가 없어도 편집과 실시간 뜻은 된다
   }
@@ -70,6 +80,12 @@ export async function syncPrep(doc: string) {
   }
 }
 
+/** 원고 문장의 미리 준비한 번역과 어려운 단어 (없거나 번역을 못 받았으면 null) */
+export function sentencePrep(key: string) {
+  const p = data?.sentences[key]
+  return p && p.tr ? p : null
+}
+
 export function prepStatus() {
   return data
     ? { status: data.status, done: data.done, total: data.total, error: data.error }
@@ -86,7 +102,7 @@ export function wordMeaning(
 ): { word: string; meaning: string } | null {
   if (!data) return null
   if (sentence) {
-    const gl = data.sentences[normalizeSentence(sentence)]
+    const gl = data.sentences[normalizeSentence(sentence)]?.gl
     const re = new RegExp(`(^|[^A-Za-z])${word}([^A-Za-z]|$)`, 'i')
     const g = gl?.find(([phrase]) => re.test(phrase))
     if (g) return { word: g[0], meaning: g[1] }

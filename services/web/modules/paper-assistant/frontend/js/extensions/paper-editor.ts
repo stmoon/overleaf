@@ -4,10 +4,11 @@
 //  - Mod-Alt-e: 선택 문단을 AI 패널에서 수정
 import { EditorView, keymap, ViewPlugin, ViewUpdate } from '@codemirror/view'
 import { Extension, Prec } from '@codemirror/state'
-import { aiApi, errorMessage, usableProvider } from '../util/api'
 import { editorBridge, openPaperRailTab } from '../util/editor-bridge'
-import { syncPrep, wordMeaning, prepStatus } from '../util/prep-client'
-import { frontMatterEnd, LETTER, splitSentences } from '../util/prep-text'
+import { syncPrep, wordMeaning } from '../util/prep-client'
+import { hideTip, showTip, tipShown } from '../util/hover-tip'
+import { LETTER, paragraphAt } from '../util/prep-text'
+import { sourceParagraphs } from '../util/source-index'
 
 // ---- Ctrl(⌘)+마우스: 단어 뜻 ----
 // PaperReviewer 와 같다.
@@ -17,7 +18,6 @@ import { frontMatterEnd, LETTER, splitSentences } from '../util/prep-text'
 //  - Ctrl 을 떼거나, Ctrl 없이 움직이거나, 스크롤하면 숨긴다
 // 맥은 ⌘ 도 된다. Ctrl(⌘)+클릭도 같은 말풍선을 띄운다(Overleaf 우클릭 메뉴 대신).
 
-const LIVE_DELAY = 300
 const SYNC_DELAY = 5000
 
 type Hit = {
@@ -55,120 +55,26 @@ function hitAt(view: EditorView, x: number, y: number): Hit | null {
   return {
     word: t.slice(a, b),
     from: line.from + a,
-    sentence: sentenceAt(view, line.number, line.from + a),
+    sentence: sentenceAt(view, line.from + a),
     box,
   }
 }
 
-/** pos 가 든 문장 (빈 줄로 나뉜 문단 안에서, prep-text 와 같은 규칙) */
-function sentenceAt(view: EditorView, lineNo: number, pos: number): string | null {
-  const doc = view.state.doc
-  // 앞부분 YAML 안은 문장 단위로 준비하지 않는다
-  const head: string[] = []
-  for (let i = 1; i <= Math.min(doc.lines, 200); i++) head.push(doc.line(i).text)
-  if (lineNo <= frontMatterEnd(head)) return null
-  let first = lineNo
-  let last = lineNo
-  while (first > 1 && doc.line(first - 1).text.trim()) first--
-  while (last < doc.lines && doc.line(last + 1).text.trim()) last++
-  const from = doc.line(first).from
-  const text = doc.sliceString(from, doc.line(last).to)
-  const s = splitSentences(text).find(s => pos - from >= s.from && pos - from < s.to)
-  return s ? s.text : null
-}
-
-// ---- 말풍선 (PaperReviewer #hover-tip) ----
-
-let tip: HTMLDivElement | null = null
-let shown: string | null = null
-let at: Hit['box'] | null = null
-let liveTimer: number | null = null
-const liveCache = new Map<string, string>()
-
-function ensureTip() {
-  if (tip) return tip
-  const style = document.createElement('style')
-  style.textContent = `
-#paper-hover-tip { position: fixed; z-index: 2000; pointer-events: none; max-width: 320px; padding: 4px 10px;
-  border-radius: 8px; font: 13px/1.5 "Pretendard", "Noto Sans KR", sans-serif; color: #fff; background: #3b2a6b;
-  box-shadow: 0 3px 10px #0004; }
-#paper-hover-tip::before { content: ""; position: absolute; top: -6px; left: calc(var(--ax, 50%) - 6px);
-  border: 6px solid transparent; border-top: 0; border-bottom-color: #3b2a6b; }
-#paper-hover-tip b { margin-right: 6px; font-weight: 600; color: #d8ccff; }
-#paper-hover-tip small { display: block; opacity: .7; font-size: 11px; }`
-  document.head.append(style)
-  tip = document.createElement('div')
-  tip.id = 'paper-hover-tip'
-  tip.hidden = true
-  document.body.append(tip)
-  return tip
-}
-
-/** 단어 가운데 아래에 말풍선, 꼬리가 단어를 가리킨다 (화면 끝에서는 안쪽으로) */
-function paint(word: string, meaning: string, note?: string) {
-  const el = ensureTip()
-  const b = document.createElement('b')
-  b.textContent = word
-  el.replaceChildren(b, meaning)
-  if (note) {
-    const small = document.createElement('small')
-    small.textContent = note
-    el.append(small)
-  }
-  if (!at) return
-  const w = el.offsetWidth
-  const cx = at.left + at.width / 2
-  const left = Math.min(Math.max(4, cx - w / 2), window.innerWidth - w - 4)
-  el.style.left = `${left}px`
-  el.style.top = `${at.bottom + 7}px`
-  el.style.setProperty('--ax', `${cx - left}px`)
-}
-
-function hide() {
-  if (liveTimer != null) window.clearTimeout(liveTimer)
-  liveTimer = null
-  shown = null
-  if (tip) tip.hidden = true
+/** pos 가 든 문장 (prep-text paragraphsOf 와 같은 규칙 → 미리 준비한 문장 키와 같다) */
+function sentenceAt(view: EditorView, pos: number): string | null {
+  const p = paragraphAt(sourceParagraphs(view.state.doc), pos)
+  return p?.sentences.find(s => pos >= s.from && pos < s.to)?.key ?? null
 }
 
 function showHit(hit: Hit | null) {
-  if (!hit) return hide()
-  const key = `${hit.from}|${hit.word}|${Math.round(hit.box.left)}|${Math.round(hit.box.top)}`
-  if (key === shown) return
-  hide()
-  shown = key
-  at = hit.box
-  ensureTip().hidden = false
-  const m = wordMeaning(hit.sentence, hit.word)
-  if (m) return paint(m.word, m.meaning)
-
-  // 아직 준비되지 않은 단어: 0.3초 머물면 짧은 뜻을 묻는다
-  const cacheKey = `${hit.word.toLowerCase()}\u0000${hit.sentence || ''}`
-  const cached = liveCache.get(cacheKey)
-  if (cached) return paint(hit.word, cached)
-  const st = prepStatus()
-  const note =
-    st?.status === 'running' && st.total
-      ? `뜻 준비 중 ${Math.floor((st.done / st.total) * 100)}%`
-      : undefined
-  paint(hit.word, '...', note)
-  liveTimer = window.setTimeout(async () => {
-    liveTimer = null
-    try {
-      const provider = await usableProvider()
-      const result = await aiApi.define({
-        provider,
-        word: hit.word,
-        sentence: hit.sentence || undefined,
-        brief: true,
-      })
-      const meaning = result.text.split('\n')[0].trim()
-      liveCache.set(cacheKey, meaning)
-      if (shown === key) paint(hit.word, meaning)
-    } catch (err) {
-      if (shown === key) paint(hit.word, errorMessage(err))
-    }
-  }, LIVE_DELAY)
+  if (!hit) return hideTip()
+  showTip({
+    key: `${hit.from}|${hit.word}|${Math.round(hit.box.left)}|${Math.round(hit.box.top)}`,
+    word: hit.word,
+    sentence: hit.sentence,
+    box: hit.box,
+    prepared: wordMeaning(hit.sentence, hit.word),
+  })
 }
 
 const hoverController = ViewPlugin.fromClass(
@@ -180,8 +86,8 @@ const hoverController = ViewPlugin.fromClass(
       window.addEventListener('keydown', this.onKeyDown, true)
       window.addEventListener('keyup', this.onKeyUp, true)
       window.addEventListener('mousemove', this.onWindowMove, true)
-      window.addEventListener('blur', hide)
-      window.addEventListener('scroll', hide, true)
+      window.addEventListener('blur', hideTip)
+      window.addEventListener('scroll', hideTip, true)
       // 문서를 열면 아직 없는 단어·문장의 뜻을 미리 준비시킨다
       this.scheduleSync(500)
     }
@@ -190,15 +96,15 @@ const hoverController = ViewPlugin.fromClass(
       window.removeEventListener('keydown', this.onKeyDown, true)
       window.removeEventListener('keyup', this.onKeyUp, true)
       window.removeEventListener('mousemove', this.onWindowMove, true)
-      window.removeEventListener('blur', hide)
-      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('blur', hideTip)
+      window.removeEventListener('scroll', hideTip, true)
       if (this.syncTimer != null) window.clearTimeout(this.syncTimer)
-      hide()
+      hideTip()
     }
 
     update(update: ViewUpdate) {
       if (update.docChanged) {
-        hide()
+        hideTip()
         this.scheduleSync(SYNC_DELAY)
       }
     }
@@ -224,18 +130,23 @@ const hoverController = ViewPlugin.fromClass(
       this.last = { x: e.clientX, y: e.clientY }
       if (!this.inEditor(e.clientX, e.clientY)) return
       if (e.ctrlKey || e.metaKey) this.show(e.clientX, e.clientY)
-      else if (shown) hide()
+      else if (tipShown()) hideTip()
     }
 
     onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return hide()
-      if ((e.key === 'Control' || e.key === 'Meta') && this.last) {
+      if (e.key === 'Escape') return hideTip()
+      // 편집기 밖(PDF 미리보기 등)에서는 그쪽이 맡는다
+      if (
+        (e.key === 'Control' || e.key === 'Meta') &&
+        this.last &&
+        this.inEditor(this.last.x, this.last.y)
+      ) {
         this.show(this.last.x, this.last.y)
       }
     }
 
     onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'Control' || e.key === 'Meta') hide()
+      if (e.key === 'Control' || e.key === 'Meta') hideTip()
     }
   },
   {
