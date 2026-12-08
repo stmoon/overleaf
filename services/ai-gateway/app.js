@@ -283,6 +283,23 @@ export function createServer(
     return sendJson(res, 202, result)
   }
 
+  async function handleKeep(req, res, projectId) {
+    if (!validProjectId(projectId)) return sendJson(res, 400, { error: 'invalid project id' })
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (err) {
+      return sendJson(res, err.status || 400, { error: err.message })
+    }
+    const list = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : [])
+    return sendJson(
+      res,
+      200,
+      await prep.keep(projectId, { words: list(body.words), sentences: list(body.sentences) })
+    )
+  }
+
   async function handleAi(req, res, endpoint, validate) {
     const started = Date.now()
     const entry = {
@@ -370,6 +387,8 @@ export function createServer(
 
     const prepMatch = pathname.match(/^\/v1\/prep\/([^/]+)$/)
     if (prepMatch) return handlePrep(req, res, decodeURIComponent(prepMatch[1]))
+    const keepMatch = pathname.match(/^\/v1\/prep\/([^/]+)\/keep$/)
+    if (keepMatch) return handleKeep(req, res, decodeURIComponent(keepMatch[1]))
 
     if (pathname === '/v1/usage') {
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })

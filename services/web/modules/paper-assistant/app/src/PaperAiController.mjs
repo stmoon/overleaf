@@ -1,6 +1,10 @@
 // 편집기 → ai-gateway 중계. 사용자·프로젝트 ID 를 붙여 사용량을 기록하게 한다.
 import SessionManager from '../../../../app/src/Features/Authentication/SessionManager.mjs'
+import logger from '@overleaf/logger'
+import AuthorizationManager from '../../../../app/src/Features/Authorization/AuthorizationManager.mjs'
+import TokenAccessHandler from '../../../../app/src/Features/TokenAccess/TokenAccessHandler.mjs'
 import PaperServiceClient, { PaperServiceError } from './PaperServiceClient.mjs'
+import { persistReading, readReading } from './ReadingFile.mjs'
 
 const PROVIDERS = ['anthropic', 'openai']
 const MAX_CONTEXT = 60_000
@@ -116,16 +120,72 @@ async function define(req, res, next) {
   }
 }
 
-// 단어 뜻 미리 준비 (PaperReviewer 방식): 편집기가 아직 없는 단어·문장만 보낸다
+// 단어 뜻·문장 해석 미리 준비 (PaperReviewer 방식).
+// 해석의 본체는 프로젝트 안 reading.md 다: 열 때는 이 파일을 바로 읽고(AI 를 부르지 않는다),
+// 편집기는 파일에 없는 단어·문장만 준비를 맡긴다. 준비가 끝나면 결과를 reading.md 에 합쳐 쓰고
+// 원고에서 사라진 문장은 지운다. ai-gateway 의 저장소는 그 사이의 작업 공간일 뿐이다.
+async function canWrite(req) {
+  const userId = SessionManager.getLoggedInUserId(req.session)
+  if (!userId) return false
+  const token = TokenAccessHandler.promises.getRequestToken(req, req.params.Project_id)
+  return AuthorizationManager.promises.canUserWriteProjectContent(
+    userId,
+    req.params.Project_id,
+    token
+  )
+}
+
+async function gatewayPrep(projectId) {
+  return PaperServiceClient.ai('GET', `/v1/prep/${encodeURIComponent(projectId)}`, {
+    timeout: 10_000,
+  })
+}
+
+/** 파일에 쓴 뒤, 작업 공간에서도 파일에 남은 것만 남긴다 */
+async function persist(req, prepared) {
+  const projectId = req.params.Project_id
+  const userId = SessionManager.getLoggedInUserId(req.session)
+  const merged = await persistReading(projectId, userId, prepared)
+  await PaperServiceClient.ai('POST', `/v1/prep/${encodeURIComponent(projectId)}/keep`, {
+    body: {
+      sentences: Object.keys(merged.sentences),
+      words: Object.keys(merged.words),
+    },
+    timeout: 10_000,
+  }).catch(err => logger.warn({ err, projectId }, 'paper-reading: keep failed'))
+  return merged
+}
+
+/** 파일 내용 + 작업 공간 결과 (파일 쪽이 우선) */
+function overlay(prepared, file) {
+  return {
+    ...prepared,
+    words: { ...(prepared?.words || {}), ...file.words },
+    sentences: { ...(prepared?.sentences || {}), ...file.sentences },
+  }
+}
+
 async function prepGet(req, res, next) {
+  const projectId = req.params.Project_id
   try {
-    res.json(
-      await PaperServiceClient.ai(
-        'GET',
-        `/v1/prep/${encodeURIComponent(req.params.Project_id)}`,
-        { timeout: 10_000 }
-      )
-    )
+    let prepared
+    try {
+      prepared = await gatewayPrep(projectId)
+    } catch (err) {
+      // AI 서비스가 없어도 파일의 해석은 보여 준다
+      logger.warn({ err, projectId }, 'paper-reading: gateway prep unavailable')
+      prepared = { status: 'idle', done: 0, total: 0, error: null, words: {}, sentences: {} }
+    }
+    const fresh =
+      prepared.status !== 'running' &&
+      (Object.keys(prepared.sentences || {}).length ||
+        Object.keys(prepared.words || {}).length)
+    if (fresh && (await canWrite(req))) {
+      // 준비가 끝났다: 새 결과를 reading.md 에 합친다 (바뀐 게 없으면 쓰지 않는다)
+      const merged = await persist(req, prepared)
+      return res.json({ ...prepared, words: merged.words, sentences: merged.sentences })
+    }
+    res.json(overlay(prepared, await readReading(projectId)))
   } catch (err) {
     sendServiceError(res, err, next)
   }
@@ -137,22 +197,28 @@ async function prepStart(req, res, next) {
     Array.isArray(v)
       ? v.filter(x => typeof x === 'string' && x.length <= each).slice(0, max)
       : []
+  const projectId = req.params.Project_id
   try {
-    res.json(
-      await PaperServiceClient.ai(
-        'POST',
-        `/v1/prep/${encodeURIComponent(req.params.Project_id)}`,
-        {
-          body: {
-            provider: provider(req.body?.provider),
-            context: clip(context, 4000),
-            words: strings(words, 20_000, 40),
-            sentences: strings(sentences, 5000, 1000),
-          },
-          timeout: 10_000,
-        }
-      )
+    const result = await PaperServiceClient.ai(
+      'POST',
+      `/v1/prep/${encodeURIComponent(projectId)}`,
+      {
+        body: {
+          provider: provider(req.body?.provider),
+          context: clip(context, 4000),
+          words: strings(words, 20_000, 40),
+          sentences: strings(sentences, 5000, 1000),
+        },
+        timeout: 10_000,
+      }
     )
+    // 새로 물을 것이 없으면(문장을 지웠거나 작업 공간에 이미 있음) 바로 파일에 반영한다
+    if (result.status !== 'running' && (await canWrite(req))) {
+      await persist(req, await gatewayPrep(projectId)).catch(err =>
+        logger.warn({ err, projectId }, 'paper-reading: persist failed')
+      )
+    }
+    res.json(result)
   } catch (err) {
     sendServiceError(res, err, next)
   }

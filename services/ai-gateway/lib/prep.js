@@ -306,6 +306,22 @@ export function createPrep({ store, ask, logger = console }) {
       return data
     },
 
+    /**
+     * 프로젝트 해석 파일(reading.md)에 옮겨 쓴 뒤 부른다: 파일에 남은 문장·단어만 남긴다.
+     * 원고에서 지운 문장이 쌓이지 않게 한다. 작업 중이면 건드리지 않는다.
+     */
+    async keep(projectId, { words = [], sentences = [] }) {
+      if (jobs.has(projectId)) return { kept: false }
+      const data = await store.read(projectId)
+      const w = new Set(words.map(x => String(x).toLowerCase()))
+      const s = new Set(sentences.map(normalizeSentence))
+      let removed = 0
+      for (const k of Object.keys(data.words)) if (!w.has(k)) (delete data.words[k], removed++)
+      for (const k of Object.keys(data.sentences)) if (!s.has(k)) (delete data.sentences[k], removed++)
+      if (removed) await store.write(projectId, data)
+      return { kept: true, removed }
+    },
+
     /** 없는 것만 준비를 맡긴다. 이미 돌고 있으면 그 작업이 이어서 한다. */
     async start(projectId, { provider = 'anthropic', context, words, sentences }) {
       const data = await store.read(projectId)

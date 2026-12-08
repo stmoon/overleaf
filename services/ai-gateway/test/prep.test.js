@@ -141,3 +141,18 @@ describe('문장 번역 + 어려운 단어', () => {
     assert.deepEqual(d.words, { a: 'b' })
   })
 })
+
+describe('해석 파일에 옮긴 뒤 정리(keep)', () => {
+  it('keeps only listed words and sentences', async () => {
+    const prep = createPrep({ store: await tmpStore(), ask: fakeAsk([]), logger: { error() {} } })
+    const a = 'Lidar odometry is robust to noise.'
+    const b = 'Cameras fail in the dark easily.'
+    await prep.start('p9', { words: ['lidar', 'camera'], sentences: [a, b] })
+    await waitDone(prep, 'p9')
+    const r = await prep.keep('p9', { words: ['lidar'], sentences: [a] })
+    assert.deepEqual(r, { kept: true, removed: 2 })
+    const d = await prep.get('p9')
+    assert.deepEqual(Object.keys(d.words), ['lidar'])
+    assert.deepEqual(Object.keys(d.sentences), [a])
+  })
+})
