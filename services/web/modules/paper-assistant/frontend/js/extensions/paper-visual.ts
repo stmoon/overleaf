@@ -7,8 +7,9 @@
 //  - algorithm       → 번호 매긴 줄, if/for/while 들여쓰기, 굵은 키워드
 // 그린 것을 누르면 커서가 들어가 LaTeX 원문을 고칠 수 있다.
 // Overleaf 본체의 visual/paper-visual-hooks.ts 에 함수를 넣어 연결한다.
-import { EditorState, Extension, Text } from '@codemirror/state'
-import { EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
+import { EditorState, Extension, Prec, StateField, Text } from '@codemirror/state'
+import { Decoration, DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
+import { isVisualState, toggleVisualEffect } from '@/features/source-editor/extensions/visual/visual'
 import { paperVisualHooks } from '@/features/source-editor/extensions/visual/paper-visual-hooks'
 import { previewByPathFacet } from '@/features/source-editor/extensions/file-preview'
 import { GraphicsWidget } from '@/features/source-editor/extensions/visual/visual-widgets/graphics'
@@ -242,7 +243,9 @@ function floatNumber(doc: Text, name: string, from: number, src: string) {
   if (aux) return aux
   const before = doc.sliceString(0, from)
   const re = new RegExp(`\\\\begin\\{${name}\\*?\\}`, 'g')
-  return String((before.match(re) || []).length + 1)
+  // \paperfigure{그림.pdf}{..} 같은 그림 명령도 그림 번호를 쓴다
+  const macros = name === 'figure' ? layoutBlocks(doc).filter(b => b.kind === 'figure' && b.from < from).length : 0
+  return String((before.match(re) || []).length + macros + 1)
 }
 
 const uncomment = (s: string) => s.replace(/(^|[^\\])%.*$/gm, '$1')
@@ -314,18 +317,45 @@ export function splitTop(text: string, sep: RegExp) {
   return out
 }
 
-function columnAligns(spec: string) {
+/** 열 정렬: @{..} !{..} >{..} <{..} 는 (안에 중괄호가 있어도) 통째로 건너뛴다 */
+export function columnAligns(spec: string) {
   const out: string[] = []
-  let s = spec.replace(/\*\{(\d+)\}\{([^{}]*)\}/g, (_, n, x) => x.repeat(Number(n)))
-  s = s.replace(/[@!><]\{[^{}]*\}|\|/g, '')
+  const s = spec
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
+    if ('@!><'.includes(c)) {
+      let j = i + 1
+      while (s[j] === ' ') j++
+      if (s[j] === '{') i = Math.max(i, matchBrace(s, j))
+      continue
+    }
+    if (c === '*') {
+      // *{n}{열들}
+      const a = readArgs(s, i + 1, 2)
+      if (a.args.length === 2) {
+        const inner = columnAligns(a.args[1])
+        for (let n = 0; n < Number(a.args[0]); n++) out.push(...inner)
+        i = a.end - 1
+      }
+      continue
+    }
+    if (c === '\\') {
+      // \extracolsep 같은 명령 이름은 열이 아니다
+      while (/[A-Za-z]/.test(s[i + 1] || '')) i++
+      continue
+    }
     if (c === 'l') out.push('left')
     else if (c === 'c' || c === 'S') out.push('center')
-    else if (c === 'r') out.push('right')
+    else if (c === 'r' || c === 'R') out.push('right')
+    else if (c === 'L' || c === 'C') out.push(c === 'L' ? 'left' : 'center')
     else if ('pmbX'.includes(c)) {
       out.push('left')
-      if (s[i + 1] === '{') i = Math.max(i, matchBrace(s, i + 1))
+      let j = i + 1
+      while (s[j] === ' ') j++
+      if (s[j] === '{') i = Math.max(i, matchBrace(s, j))
+    } else if (c === '{') {
+      // 모르는 묶음은 건너뛴다
+      i = Math.max(i, matchBrace(s, i))
     }
   }
   return out
@@ -369,11 +399,14 @@ export function parseTabular(body: string, aligns: string[]): Row[] {
       let text = c.trim()
       let span = 1
       let align = aligns[col] || 'left'
-      const mc = text.match(/^\\multicolumn\s*\{(\d+)\}\s*\{([^}]*)\}\s*/)
-      if (mc) {
-        span = Number(mc[1])
-        align = columnAligns(mc[2])[0] || align
-        text = readArgs(text, mc[0].length, 1).args[0] ?? text.slice(mc[0].length)
+      if (/^\\multicolumn\b/.test(text)) {
+        // \multicolumn{n}{정렬}{글} (정렬 안에 @{} 같은 중괄호가 있어도)
+        const { args } = readArgs(text, '\\multicolumn'.length, 3)
+        if (args.length === 3) {
+          span = Number(args[0]) || 1
+          align = columnAligns(args[1])[0] || align
+          text = args[2]
+        }
       }
       const mr = text.match(/^\\multirow\s*\{[^}]*\}\s*\{[^}]*\}\s*/)
       if (mr) text = readArgs(text, mr[0].length, 1).args[0] ?? text
@@ -687,4 +720,204 @@ const refresher = ViewPlugin.fromClass(
   }
 )
 
-export const paperVisual: Extension = [refresher]
+// ---- 화면에 필요 없는 설정 줄, 그림 명령, 부록 ----
+//  - \setlength \setcounter \renewcommand \Needspace \vspace \interlinepenalty=… 처럼 배치만 바꾸는 줄은 감춘다
+//  - \paperfigure{그림.pdf}{캡션}{fig:..} 처럼 그림 파일을 받는 사용자 명령은 그림으로
+//  - \appendix[제목] 은 "Appendix" 제목으로
+// 커서가 그 줄에 들어가면 원문이 보인다.
+
+const HIDE = new Set(
+  (
+    'setlength addtolength settowidth setcounter addtocounter stepcounter refstepcounter renewcommand newcommand ' +
+    'providecommand renewenvironment newenvironment def let Needspace needspace vspace vspace* vskip addvspace ' +
+    'interlinepenalty clubpenalty widowpenalty displaywidowpenalty brokenpenalty looseness raggedbottom flushbottom ' +
+    'balance IEEEpeerreviewmaketitle IEEEdisplaynontitleabstractindextext newpage clearpage cleardoublepage pagebreak ' +
+    'nopagebreak enlargethispage smallskip medskip bigskip noindent captionsetup hyphenation linespread selectfont ' +
+    'centering FloatBarrier suppressfloats vfill relax makeatletter makeatother appendix nocite bibliographystyle ' +
+    'IEEEtriggeratref IEEEtriggercmd pagestyle thispagestyle'
+  ).split(' ')
+)
+const CS_ARG = new Set('renewcommand newcommand providecommand def let setlength addtolength settowidth'.split(' '))
+const IMAGE_ARG = /^[\w./-]+\.(pdf|png|jpe?g|eps|svg)$/i
+const NOT_FIGURE = new Set(['includegraphics', 'input', 'include', 'graphicspath', 'url', 'href'])
+
+type LayoutBlock = { from: number; to: number; kind: 'hide' | 'figure' | 'appendix'; src?: string; title?: string }
+
+/** p(줄 안 첫 글자)부터 감출 명령만 이어지면 그 끝(줄 끝) 위치, 아니면 -1 */
+function hideEnd(text: string, p: number) {
+  let i = p
+  let any = false
+  for (;;) {
+    while (text[i] === ' ' || text[i] === '\t') i++
+    if (text[i] === '%') while (i < text.length && text[i] !== '\n') i++
+    if (i >= text.length || text[i] === '\n') return any ? i : -1
+    const m = /^\\([A-Za-z@]+\*?)/.exec(text.slice(i, i + 60))
+    if (!m || !HIDE.has(m[1])) return -1
+    // \appendix[제목] 은 감추지 않고 제목으로 그린다
+    if (m[1] === 'appendix' && /^\s*\[/.test(text.slice(i + m[0].length, i + m[0].length + 5))) return -1
+    any = true
+    i += m[0].length
+    let args = 0
+    for (;;) {
+      while (text[i] === ' ' || text[i] === '\t') i++
+      if (text[i] === '{') {
+        const e = matchBrace(text, i)
+        if (e < 0) return -1
+        i = e + 1
+      } else if (text[i] === '[') {
+        const e = text.indexOf(']', i)
+        if (e < 0 || text.slice(i, e).includes('\n')) return -1
+        i = e + 1
+      } else if (text[i] === '=') {
+        const v = /^=\s*[-+]?[\w.\\]+(\s*(plus|minus)\s*[-+]?[\w.\\]+)*/.exec(text.slice(i, i + 80))
+        i += v ? v[0].length : 1
+      } else if (CS_ARG.has(m[1]) && !args && text[i] === '\\') {
+        i += /^\\([A-Za-z@]+|.)/.exec(text.slice(i))![0].length
+      } else break
+      args++
+    }
+  }
+}
+
+/** 줄 맨 앞의 그림 명령: \명령{..}{..}.. 중 하나가 그림 파일 이름이면 */
+function figureMacro(text: string, p: number) {
+  const m = /^\\([A-Za-z@]+)\*?/.exec(text.slice(p, p + 60))
+  if (!m || NOT_FIGURE.has(m[1]) || HIDE.has(m[1])) return null
+  const args: string[] = []
+  let i = p + m[0].length
+  for (let n = 0; n < 8; n++) {
+    let j = i
+    while (text[j] === ' ' || text[j] === '\t' || (text[j] === '\n' && text[j + 1] !== '\n')) j++
+    if (text[j] === '[') {
+      const e = text.indexOf(']', j)
+      if (e < 0) break
+      i = e + 1
+      continue
+    }
+    if (text[j] !== '{') break
+    const e = matchBrace(text, j)
+    if (e < 0) break
+    args.push(text.slice(j + 1, e))
+    i = e + 1
+  }
+  const file = args.find(a => IMAGE_ARG.test(a.trim()))
+  if (!file) return null
+  const rest = /^[ \t]*(%[^\n]*)?(?=\n|$)/.exec(text.slice(i))
+  if (!rest) return null
+  const caption = args.filter(a => a !== file && /\s/.test(a.trim())).sort((a, b) => b.length - a.length)[0] || ''
+  const label = args.find(a => /^[A-Za-z]+:[^\s{}]+$/.test(a.trim()))
+  const src =
+    `\\begin{figure}\\includegraphics{${file.trim()}}\\caption{${caption}}` +
+    `${label ? `\\label{${label.trim()}}` : ''}\\end{figure}`
+  return { to: i + rest[0].length, src }
+}
+
+const FLOATS = /\\begin\{(figure\*?|table\*?|algorithm\*?|equation\*?|align\*?|tikzpicture|verbatim|lstlisting)\}[\s\S]*?\\end\{\1\}/g
+
+let layoutCache: { doc: Text; blocks: LayoutBlock[] } | null = null
+
+/** 문서에서 감출 줄·그림 명령·부록 제목의 자리 (문서가 같으면 다시 찾지 않는다) */
+export function layoutBlocks(doc: Text): LayoutBlock[] {
+  if (layoutCache?.doc === doc) return layoutCache.blocks
+  const text = doc.toString()
+  const body = text.search(/\\begin\{document\}/)
+  const start = body < 0 ? 0 : text.indexOf('\n', body) + 1
+  const skip: [number, number][] = []
+  for (const m of text.matchAll(FLOATS)) skip.push([m.index!, m.index! + m[0].length])
+  const blocks: LayoutBlock[] = []
+  let pos = start
+  let k = 0
+  while (pos < text.length) {
+    const lineEnd = text.indexOf('\n', pos) < 0 ? text.length : text.indexOf('\n', pos)
+    while (k < skip.length && skip[k][1] <= pos) k++
+    const inFloat = k < skip.length && skip[k][0] <= pos
+    let next = lineEnd + 1
+    let p = pos
+    while (text[p] === ' ' || text[p] === '\t') p++
+    if (!inFloat && text[p] === '\\' && !text.startsWith('\\end{document}', p)) {
+      const h = hideEnd(text, p)
+      if (h >= 0) {
+        const last = blocks[blocks.length - 1]
+        // 붙어 있는 감출 줄들은 하나로
+        if (last && last.kind === 'hide' && last.to + 1 === pos) last.to = h
+        else blocks.push({ from: pos, to: h, kind: 'hide' })
+        next = h + 1
+      } else if (text.startsWith('\\appendix', p) && !/[A-Za-z]/.test(text[p + 9] || '')) {
+        const t = /^\\appendix\s*\[([^\]\n]*)\]((\s*\\label\{[^}\n]*\})?)[ \t]*(%[^\n]*)?(?=\n|$)/.exec(text.slice(p))
+        if (t) {
+          blocks.push({ from: pos, to: p + t[0].length, kind: 'appendix', title: t[1] })
+          next = p + t[0].length + 1
+        }
+      } else {
+        const f = figureMacro(text, p)
+        if (f) {
+          blocks.push({ from: pos, to: f.to, kind: 'figure', src: f.src })
+          next = f.to + 1
+        }
+      }
+    }
+    pos = next
+  }
+  layoutCache = { doc, blocks }
+  return blocks
+}
+
+class AppendixWidget extends WidgetType {
+  constructor(readonly title: string) {
+    super()
+  }
+
+  eq(o: AppendixWidget) {
+    return o.title === this.title
+  }
+
+  toDOM() {
+    const el = document.createElement('div')
+    el.style.cssText =
+      'margin:14px 0 6px;text-align:center;font-family:"Times New Roman",Times,serif;font-size:1.15em;cursor:text'
+    const a = document.createElement('div')
+    a.style.cssText = 'font-variant:small-caps;letter-spacing:.05em'
+    a.textContent = 'Appendix'
+    const t = document.createElement('div')
+    t.style.cssText = 'font-variant:small-caps'
+    t.textContent = this.title
+    el.append(a, t)
+    return el
+  }
+
+  ignoreEvent() {
+    return false
+  }
+}
+
+function buildLayout(state: EditorState): DecorationSet {
+  if (!isVisualState(state)) return Decoration.none
+  const sel = state.selection.ranges
+  const touched = (from: number, to: number) => sel.some(r => r.to >= from && r.from <= to)
+  const version = `${auxVersion}:${projectFilesVersion()}`
+  const out = []
+  for (const b of layoutBlocks(state.doc)) {
+    if (b.to <= b.from || touched(b.from, b.to)) continue
+    if (b.kind === 'hide') out.push(Decoration.replace({ block: true }).range(b.from, b.to))
+    else if (b.kind === 'appendix') {
+      out.push(Decoration.replace({ block: true, widget: new AppendixWidget(b.title || '') }).range(b.from, b.to))
+    } else {
+      const number = floatNumber(state.doc, 'figure', b.from, b.src!)
+      out.push(
+        Decoration.replace({ block: true, widget: new FigureWidget(b.src!, number, version) }).range(b.from, b.to)
+      )
+    }
+  }
+  return Decoration.set(out, true)
+}
+
+const layoutField = StateField.define<DecorationSet>({
+  create: buildLayout,
+  update(value, tr) {
+    if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(toggleVisualEffect))) return buildLayout(tr.state)
+    return value
+  },
+  provide: f => Prec.highest(EditorView.decorations.from(f)),
+})
+
+export const paperVisual: Extension = [refresher, layoutField]

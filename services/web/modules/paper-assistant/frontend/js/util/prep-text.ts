@@ -182,6 +182,17 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
       if (!endRe.test(line.slice(float[0].length))) floatEnd = endRe
       continue
     }
+    // \paperfigure{그림.pdf}{캡션}{..} 같은 그림 명령은 그림이다 (중괄호가 닫힐 때까지 건너뛴다)
+    if (/^\s*\\[A-Za-z@]+\*?\s*(\[[^\]]*\]\s*)?\{[\w./-]+\.(pdf|png|jpe?g|eps|svg)\}/i.test(line)) {
+      flush()
+      let depth = 0
+      for (let j = i; j < end; j++) {
+        for (const ch of lines[j].replace(/\\[{}]/g, '')) depth += ch === '{' ? 1 : ch === '}' ? -1 : 0
+        i = j
+        if (depth <= 0) break
+      }
+      continue
+    }
     // \item 뒤의 글은 그 항목의 문단이다 (목록 안 문장도 해석·번역한다)
     const item = line.match(/^\s*\\item\b(\[[^\]]*\])?\s*/)
     if (item) {
@@ -199,7 +210,7 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
       continue
     }
     // LaTeX 주석 줄과 \begin / \end / \section 같은 명령 줄은 문단을 끊는다
-    if (/^\s*%/.test(line) || /^\s*\\(begin|end|section|subsection|subsubsection|paragraph|chapter|label|caption|maketitle|title|author)\b/.test(line)) {
+    if (/^\s*%/.test(line) || /^\s*\\(begin|end|section|subsection|subsubsection|paragraph|chapter|label|caption|maketitle|title|author|appendix|setlength|addtolength|setcounter|renewcommand|newcommand|Needspace|needspace|vspace|interlinepenalty|clearpage|newpage)\b/.test(line)) {
       flush()
       continue
     }

@@ -8,6 +8,7 @@ import PaperGitController from './PaperGitController.mjs'
 import PaperProjectController from './PaperProjectController.mjs'
 import ReviewController from './ReviewController.mjs'
 import KoreanPdfController from './KoreanPdfController.mjs'
+import McpController from './McpController.mjs'
 import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
 
 const rateLimiters = {
@@ -20,9 +21,17 @@ const rateLimiters = {
     duration: 60,
   }),
   newPaper: new RateLimiter('paper-new', { points: 20, duration: 60 }),
+  mcp: new RateLimiter('paper-mcp', { points: 240, duration: 60 }),
 }
 
 export default {
+  // Claude 가 붙는 MCP 주소: 세션·CSRF 없이 Bearer 토큰으로 (McpController.mjs)
+  applyNonCsrfRouter(webRouter, privateApiRouter, publicApiRouter) {
+    const limit = RateLimiterMiddleware.rateLimit(rateLimiters.mcp)
+    publicApiRouter.post('/mcp', limit, McpController.mcp)
+    publicApiRouter.get('/mcp', McpController.mcpGet)
+  },
+
   apply(webRouter) {
     logger.debug({}, 'Init paper-assistant router')
 
@@ -39,6 +48,11 @@ export default {
       limit('newPaper'),
       PaperProjectController.createPaper
     )
+
+    // Claude 연결(MCP) 토큰
+    webRouter.get('/paper/mcp', login, McpController.tokenPage)
+    webRouter.post('/paper/mcp/token', login, limit('newPaper'), McpController.newToken)
+    webRouter.post('/paper/mcp/revoke', login, McpController.revokeTokens)
 
     // AI
     const ai = '/project/:Project_id/paper/ai'

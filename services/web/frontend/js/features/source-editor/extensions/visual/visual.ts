@@ -66,6 +66,10 @@ export const isVisual = (view: EditorView) => {
   return view.state.field(visualState, false) || false
 }
 
+/** paper-assistant: 상태만으로 Visual 모드인지 */
+export const isVisualState = (state: EditorState) =>
+  state.field(visualState, false) || false
+
 export const setVisual = (showVisual: boolean): TransactionSpec => {
   return {
     effects: [

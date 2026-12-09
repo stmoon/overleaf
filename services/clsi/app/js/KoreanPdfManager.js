@@ -93,6 +93,8 @@ export function translateSource(text, translations, { latex, escape = false }) {
 
 const PREAMBLE = /\\(documentclass|usepackage|newcommand|renewcommand|newenvironment|begin\{document\})/
 const HANGUL = /[가-힣]/
+// \paperfigure{그림.pdf}{..} 처럼 그림 파일을 받는 명령이 문장으로 잡힌 것 (그림은 번역하지 않는다)
+const IMAGE_ARG = /\{[\w./-]+\.(pdf|png|jpe?g|eps|svg)\}/i
 
 // 그림·표는 번역하지 않는다 (그림 안 글자, 표 칸, 캡션은 원문 그대로: 배치도 영문 PDF 와 같게)
 const FLOAT_RE =
@@ -121,7 +123,7 @@ function replaceIn(text, translations, escape) {
   for (const key of keys) {
     const tr = translations.get(key)
     // 설정 줄이 문장으로 잘못 잡혔거나, 번역에 한글이 없으면(그대로 옮긴 것) 바꾸지 않는다
-    if (PREAMBLE.test(key) || !HANGUL.test(tr)) continue
+    if (PREAMBLE.test(key) || IMAGE_ARG.test(key) || !HANGUL.test(tr)) continue
     const re = new RegExp(key.split(' ').map(escapeRe).join('\\s+'), 'g')
     const replacement = escape ? escapeTex(tr) : tr
     out = out.replace(re, () => {

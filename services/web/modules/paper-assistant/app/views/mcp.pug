@@ -1,0 +1,49 @@
+extends ../../../../app/views/layout-website-redesign
+
+block vars
+	- isWebsiteRedesign = true
+
+block content
+	main#main-content.content.content-alt
+		.container
+			.col-lg-8.col-xl-7.m-auto
+				h1.h3 Claude 연결 (MCP)
+				p.text-muted
+					| Claude Code·Claude Desktop 이 이 Overleaf 에 바로 붙어 프로젝트 목록, 파일 읽기·쓰기·고치기,
+					| 컴파일(오류 요약), 논문 해석(reading.md)을 쓸 수 있습니다. 권한은 내 계정과 같습니다.
+
+				if token
+					.alert.alert-success
+						p.mb-2
+							b 새 토큰을 만들었습니다. 이 화면을 떠나면 다시 볼 수 없으니 지금 복사하세요.
+						pre.mb-0(style='white-space:pre-wrap;word-break:break-all;user-select:all') #{token}
+					h2.h5.mt-4 Claude Code 에 연결
+					p 터미널에서 한 번 실행:
+					pre(style='white-space:pre-wrap;word-break:break-all;user-select:all;background:#f4f5f6;padding:10px;border-radius:6px')
+						| claude mcp add --transport http --scope user overleaf #{mcpUrl} --header "Authorization: Bearer #{token}"
+					h2.h5.mt-4 Claude Desktop 에 연결
+					p
+						| 설정 → 개발자 → 설정 편집(claude_desktop_config.json) 의 mcpServers 에 넣고 다시 시작:
+					pre(style='white-space:pre-wrap;word-break:break-all;user-select:all;background:#f4f5f6;padding:10px;border-radius:6px')
+						| "overleaf": {
+						|   "command": "npx",
+						|   "args": ["-y", "mcp-remote", "#{mcpUrl}", "--header", "Authorization: Bearer #{token}"]
+						| }
+
+				h2.h5.mt-4 토큰
+				if tokens.length
+					ul
+						each t in tokens
+							li #{t.label || 'Claude'} · #{t.createdAt ? t.createdAt.toISOString().slice(0, 10) : ''}
+				else
+					p.text-muted 아직 만든 토큰이 없습니다.
+				form.d-inline(action='/paper/mcp/token' method='POST')
+					input(name='_csrf' type='hidden' value=csrfToken)
+					input.form-control.d-inline-block.me-2(name='label' type='text' maxlength='60' placeholder='이름 (예: 내 맥북)' style='width:220px')
+					button.btn.btn-primary(type='submit') 새 토큰 만들기
+				if tokens.length
+					form.d-inline.ms-2(action='/paper/mcp/revoke' method='POST')
+						input(name='_csrf' type='hidden' value=csrfToken)
+						button.btn.btn-danger-ghost(type='submit') 모든 토큰 지우기
+				p.text-muted.mt-3.small
+					| MCP 주소: #{mcpUrl}

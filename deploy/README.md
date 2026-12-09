@@ -77,9 +77,9 @@ server {
 - ai-gateway 의 `ai-usage` 볼륨 `prep/<프로젝트 ID>.json` 은 준비하는 동안 쓰는 작업 공간이다.
 
 - **Ctrl(⌘)+마우스** (편집기와 PDF 모두): 단어 바로 아래 말풍선에 뜻.
-- **아래 "문단 해석" 패널**: 편집기 커서가 있는 문단, 또는 PDF 에서 누른 문장의 원고 문단을
-  문장마다 영어 원문 / 한국어 번역 / 어려운 단어로 보여준다. PDF 문장은 앞뒤 단어로 원고 문장을 찾는다
-  (편집기에 열린 파일 안에서). 문장을 누르면 편집기에서 그 문장으로 간다. 위 경계를 끌어 높이를 바꾸고 `접기`로 접는다.
+- **아래 "문단 해석" 패널**: 맨 위 한 줄에 편집기·PDF 에서 누른 문장의 번역이 나오고, 그 아래에
+  편집기 커서가 있는 문단(또는 PDF 에서 누른 문장의 원고 문단)의 한국어 해석만 이어서 나온다(영문 없이).
+  PDF 문장은 앞뒤 단어로 원고 문장을 찾는다 (편집기에 열린 파일 안에서). 번역을 누르면 편집기에서 그 문장으로 간다. 위 경계를 끌어 높이를 바꾸고 `접기`로 접는다.
 - **Ctrl(⌘)+Shift+Enter**: 마우스가 있는 쪽(원고 또는 PDF)을 전체 화면으로. 다시 누르면 나란히 보기로 돌아온다.
 - PDF 더블클릭(소스로 이동)과 글 선택은 그대로다. 아직 준비되지 않은 문장은 패널의 `바로 번역`으로 묻는다.
 
@@ -91,9 +91,11 @@ server {
   - table 은 HTML 표로, algorithm 은 번호 매긴 줄과 들여쓰기로, figure 는 원고에 쓰인 그림 파일과
     캡션으로 원고에서 직접 그린다. 누르면 LaTeX 원문이 나온다.
   - IEEE 키워드 환경은 `Index Terms—…` 로 보인다.
+  - `\setlength`, `\setcounter`, `\renewcommand`, `\Needspace`, `\vspace`, `\interlinepenalty=…` 처럼
+    배치만 바꾸는 줄은 감춘다(커서가 들어가면 보인다). `\paperfigure{그림.pdf}{캡션}{fig:..}` 처럼
+    그림 파일을 받는 사용자 명령은 그림으로, `\appendix[제목]` 은 Appendix 제목으로 그린다.
   - 본체 연결 고리는 `frontend/js/features/source-editor/extensions/visual/paper-visual-hooks.ts` 다.
-- **문장 클릭:** 편집기나 PDF 에서 문장을 누르면 그 문장을 칠하고 바로 아래 한 줄 번역을 단다
-  (PaperReviewer 처럼). 아래 패널에는 문단 전체가 원문/번역(수식 렌더링)으로 나온다.
+- **문장 클릭:** 편집기나 PDF 에서 문장을 누르면 그 문장을 칠하고, 번역은 아래 패널 맨 위 한 줄에 나온다.
 - **댓글:** 커뮤니티 판에 빠진 댓글 서버 경로(`/threads`, `/thread/:id/messages` 등)를
   `modules/paper-assistant/app/src/ReviewController.mjs` 가 chat 서비스·document-updater 로 이어 준다.
 - **한글 PDF**
@@ -102,6 +104,21 @@ server {
     `reading.md` 번역으로 원고 문장을 바꾼 사본을 kotex 로 한 번 더 컴파일해 `output-ko.pdf` 를 만든다
     (CLSI `KoreanPdfManager.js`).
   - 컴파일 시간이 두 배쯤 걸린다. 번역이 없는 문장과 제목·캡션은 영어로 남는다.
+
+## Claude 연결 (MCP)
+
+Claude Code·Claude Desktop 이 이 Overleaf 에 MCP 로 바로 붙는다
+(`modules/paper-assistant/app/src/McpController.mjs`, Streamable HTTP `POST /mcp`).
+
+1. 로그인한 뒤 `https://<주소>/paper/mcp` 에서 `새 토큰 만들기` (토큰은 그때 한 번만 보인다).
+2. 화면에 나온 명령을 실행:
+   `claude mcp add --transport http --scope user overleaf https://<주소>/mcp --header "Authorization: Bearer <토큰>"`
+   (Claude Desktop 은 같은 화면의 `mcp-remote` 설정을 쓴다)
+
+도구: `list_projects`, `list_files`, `read_file`(글, png·jpg 그림), `write_file`, `edit_file`,
+`compile`(LaTeX 오류·경고를 파일·줄 번호로 요약, PDF 주소), `get_reading`(reading.md 해석).
+권한은 토큰 주인의 Overleaf 권한과 같다. 쓴 내용은 열려 있는 편집기에 바로 반영된다.
+토큰은 `users.paperMcpTokens` 에 SHA-256 으로만 저장하고, 같은 화면에서 모두 지울 수 있다.
 
 ## 업로드 크기
 

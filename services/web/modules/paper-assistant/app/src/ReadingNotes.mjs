@@ -26,7 +26,8 @@ const HEADER = [
 ]
 
 // 예전에 잘못 문장으로 잡힌 LaTeX 앞부분 설정은 버린다
-const PREAMBLE = /\\(documentclass|usepackage|newcommand|renewcommand|newenvironment|begin\{document\})/
+const PREAMBLE =
+  /\\(documentclass|usepackage|newcommand|renewcommand|newenvironment|begin\{document\})|\{[\w./-]+\.(pdf|png|jpe?g|eps|svg)\}/i
 
 const ITEM_RE = /^- \*\*(.+?)\*\*: ?(.*)$/
 
