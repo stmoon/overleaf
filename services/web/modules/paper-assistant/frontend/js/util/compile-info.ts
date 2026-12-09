@@ -34,3 +34,33 @@ export function onCompileInfo(fn: () => void) {
     listeners.delete(fn)
   }
 }
+
+// ---- 프로젝트의 파일(그림) 경로 목록: Visual 편집기가 그림 이름만 적힌 \includegraphics 를 찾을 때 쓴다 ----
+let projectFiles: string[] = []
+
+let filesVersion = 0
+
+export function projectFilesVersion() {
+  return filesVersion
+}
+
+export function setProjectFiles(paths: string[]) {
+  if (paths.join('\n') === projectFiles.join('\n')) return
+  projectFiles = paths
+  filesVersion++
+  listeners.forEach(fn => fn())
+}
+
+/** 파일 이름(확장자 없어도 됨)으로 프로젝트 안 경로를 찾는다 */
+export function findProjectFile(name: string): string | null {
+  const clean = name.replace(/^\.\//, '')
+  const base = clean.split('/').pop()!
+  const noExt = (p: string) => p.replace(/\.[A-Za-z0-9]+$/, '')
+  return (
+    projectFiles.find(p => p === clean) ||
+    projectFiles.find(p => p.endsWith(`/${clean}`)) ||
+    projectFiles.find(p => p.split('/').pop() === base) ||
+    projectFiles.find(p => noExt(p.split('/').pop()!) === noExt(base)) ||
+    null
+  )
+}

@@ -132,11 +132,14 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
   const out: SourceParagraph[] = []
   let first = -1
   let last = -1
+  let skip = 0 // 문단 첫 줄에서 건너뛸 글자 수 (\item 같은 앞머리)
   let inFence = false
   let inComment = false
+  let floatEnd: RegExp | null = null // 그림·표 안: 끝날 때까지 문장으로 보지 않는다
   const flush = () => {
     if (first < 0) return
-    const from = starts[first]
+    const from = starts[first] + skip
+    skip = 0
     const to = starts[last] + lines[last].length
     first = -1
     const text = doc.slice(from, to)
@@ -167,13 +170,36 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
       continue
     }
     if (inFence) continue
+    if (floatEnd) {
+      if (floatEnd.test(line)) floatEnd = null
+      continue
+    }
+    const float = line.match(/^\s*\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tabular\*?|tabularx|tikzpicture)\}/)
+    if (float) {
+      flush()
+      const name = float[1].replace('*', '\\*')
+      const endRe = new RegExp(`\\\\end\\{${name}\\}`)
+      if (!endRe.test(line.slice(float[0].length))) floatEnd = endRe
+      continue
+    }
+    // \item 뒤의 글은 그 항목의 문단이다 (목록 안 문장도 해석·번역한다)
+    const item = line.match(/^\s*\\item\b(\[[^\]]*\])?\s*/)
+    if (item) {
+      flush()
+      if (line.slice(item[0].length).trim()) {
+        first = i
+        last = i
+        skip = item[0].length
+      }
+      continue
+    }
     if (inComment || /^\s*<!--/.test(line)) {
       flush()
       inComment = !line.includes('-->')
       continue
     }
     // LaTeX 주석 줄과 \begin / \end / \section 같은 명령 줄은 문단을 끊는다
-    if (/^\s*%/.test(line) || /^\s*\\(begin|end|section|subsection|subsubsection|paragraph|chapter|item|label|caption|maketitle|title|author)\b/.test(line)) {
+    if (/^\s*%/.test(line) || /^\s*\\(begin|end|section|subsection|subsubsection|paragraph|chapter|label|caption|maketitle|title|author)\b/.test(line)) {
       flush()
       continue
     }

@@ -12,7 +12,7 @@ import { EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { paperVisualHooks } from '@/features/source-editor/extensions/visual/paper-visual-hooks'
 import { previewByPathFacet } from '@/features/source-editor/extensions/file-preview'
 import { GraphicsWidget } from '@/features/source-editor/extensions/visual/visual-widgets/graphics'
-import { compileInfo, onCompileInfo } from '../util/compile-info'
+import { compileInfo, findProjectFile, onCompileInfo, projectFilesVersion } from '../util/compile-info'
 import { LatexContext, matchBrace, readArgs, setLatexHtml } from '../util/latex-html'
 
 // ---- 컴파일 결과(output.aux)의 번호 ----
@@ -251,7 +251,7 @@ abstract class PaperBlockWidget extends WidgetType {
   constructor(
     readonly src: string,
     readonly number: string,
-    readonly version: number
+    readonly version: string
   ) {
     super()
   }
@@ -483,7 +483,9 @@ class FigureWidget extends PaperBlockWidget {
         const path = (pre + p).replace(/^\.\//, '')
         if (preview(path)) return path
       }
-      return null
+      // \graphicspath 가 다른 파일에 있으면: 프로젝트 안에서 같은 이름의 그림을 찾는다
+      const found = findProjectFile(p)
+      return found && preview(found) ? found : null
     }
     // \includegraphics{...} 와, 사용자 명령 안에 적힌 그림 파일 이름
     const files: string[] = []
@@ -645,12 +647,13 @@ class AlgorithmWidget extends PaperBlockWidget {
 function floatWidget(state: EditorState, env: { name: string; from: number; to: number }) {
   const src = state.sliceDoc(env.from, env.to)
   const number = floatNumber(state.doc, env.name, env.from, src)
+  const version = `${auxVersion}:${projectFilesVersion()}`
   if (env.name === 'table' && /\\begin\{(tabular|tabularx|tabular\*|longtable|tabulary)\}/.test(src)) {
-    return new TableWidget(src, number, auxVersion)
+    return new TableWidget(src, number, version)
   }
-  if (env.name === 'figure') return new FigureWidget(src, number, auxVersion)
+  if (env.name === 'figure') return new FigureWidget(src, number, version)
   if (env.name === 'algorithm' && /\\begin\{algorithmic\}/.test(src)) {
-    return new AlgorithmWidget(src, number, auxVersion)
+    return new AlgorithmWidget(src, number, version)
   }
   return null
 }

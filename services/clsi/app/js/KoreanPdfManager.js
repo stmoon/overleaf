@@ -94,7 +94,26 @@ export function translateSource(text, translations, { latex, escape = false }) {
 const PREAMBLE = /\\(documentclass|usepackage|newcommand|renewcommand|newenvironment|begin\{document\})/
 const HANGUL = /[가-힣]/
 
+// 그림·표는 번역하지 않는다 (그림 안 글자, 표 칸, 캡션은 원문 그대로: 배치도 영문 PDF 와 같게)
+const FLOAT_RE =
+  /\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tikzpicture)\}[\s\S]*?\\end\{\1\}/g
+
 function replaceSentences(text, translations, escape) {
+  if (!escape) return replaceIn(text, translations, false)
+  let out = ''
+  let last = 0
+  let count = 0
+  for (const m of text.matchAll(FLOAT_RE)) {
+    const part = replaceIn(text.slice(last, m.index), translations, true)
+    out += part.text + m[0]
+    count += part.count
+    last = m.index + m[0].length
+  }
+  const tail = replaceIn(text.slice(last), translations, true)
+  return { text: out + tail.text, count: count + tail.count }
+}
+
+function replaceIn(text, translations, escape) {
   let out = text
   let count = 0
   // 긴 문장부터: 짧은 문장이 긴 문장 안에서 먼저 바뀌지 않게

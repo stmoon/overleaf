@@ -12,7 +12,8 @@ import { paragraphAt, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { sourceParagraphs } from '../util/source-index'
 import { readableLatex, setMathText } from '../util/math-text'
-import { setCompileInfo } from '../util/compile-info'
+import { setCompileInfo, setProjectFiles } from '../util/compile-info'
+import { useFileTreeData } from '@/shared/context/file-tree-data-context'
 import { citeLabelFor } from '../extensions/paper-visual'
 import { useDetachCompileContext } from '@/shared/context/detach-compile-context'
 import { useProjectContext } from '@/shared/context/project-context'
@@ -58,7 +59,22 @@ function MathText({ text, style }: { text: string; style?: React.CSSProperties }
 }
 
 /** 마지막 컴파일 결과와 열린 파일 경로를 Visual 편집기 장식(그림·표 PDF, 인용 번호)에 알린다 */
+/** 파일 트리의 모든 파일 경로 (그림 찾기용) */
+function useProjectFilesBridge() {
+  const { fileTreeData } = useFileTreeData() as any
+  useEffect(() => {
+    const out: string[] = []
+    const walk = (folder: any, prefix: string) => {
+      for (const f of folder?.fileRefs || []) out.push(prefix + f.name)
+      for (const d of folder?.folders || []) walk(d, `${prefix}${d.name}/`)
+    }
+    walk(fileTreeData, '')
+    setProjectFiles(out)
+  }, [fileTreeData])
+}
+
 function useCompileBridge() {
+  useProjectFilesBridge()
   const { projectId, project } = useProjectContext()
   const { pdfFile, clsiServerId, fileList } = useDetachCompileContext() as any
   const { pathInFolder, dirname } = useFileTreePathContext()
