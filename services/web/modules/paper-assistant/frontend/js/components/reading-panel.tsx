@@ -1,6 +1,6 @@
 // 편집기·PDF 아래의 "문단 해석" 패널 (PaperReviewer 아래쪽 패널처럼).
-//  - 편집기 커서가 있는 문단, 또는 PDF 에서 누른 문장의 원고 문단을 문장마다 보여준다:
-//    영어 원문 / 한국어 번역 / 어려운 단어 뜻 (원고 LaTeX·Markdown 문장으로 미리 준비한 것)
+//  - 맨 위 한 줄: 편집기·PDF 에서 누른 문장의 번역
+//  - 아래: 편집기 커서가 있는 문단, 또는 PDF 에서 누른 문장의 원고 문단을 한국어 번역으로만 (영문 없이)
 //  - 준비되지 않은 문장은 "바로 번역" 으로 묻는다
 //  - 문장을 누르면 편집기에서 그 문장으로 간다
 //  - Ctrl(⌘)+Shift+Enter: 마우스가 있는 쪽(원고 또는 PDF)을 전체 화면으로, 다시 누르면 나란히
@@ -11,10 +11,10 @@ import { onPrepChange, prepStatus, sentencePrep, translationOf } from '../util/p
 import { paragraphAt, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { sourceParagraphs } from '../util/source-index'
-import { readableLatex, setMathText } from '../util/math-text'
+import { setMathText } from '../util/math-text'
 import { setCompileInfo, setProjectFiles } from '../util/compile-info'
 import { useFileTreeData } from '@/shared/context/file-tree-data-context'
-import { citeLabelFor } from '../extensions/paper-visual'
+import { onSelectedSentence, selectedSentence, setSelectedSentence } from '../util/selected-sentence'
 import { useDetachCompileContext } from '@/shared/context/detach-compile-context'
 import { useProjectContext } from '@/shared/context/project-context'
 import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-path'
@@ -146,6 +146,20 @@ export default function ReadingPanel() {
   const [, setTick] = useState(0)
   const rerender = useCallback(() => setTick(t => t + 1), [])
   const listRef = useRef<HTMLDivElement>(null)
+  const [selected, setSelected] = useState<string | null>(selectedSentence)
+  const [selectedTr, setSelectedTr] = useState('')
+  useEffect(() => onSelectedSentence(setSelected), [])
+  useEffect(() => {
+    if (!selected) return setSelectedTr('')
+    const ready = sentencePrep(selected)?.tr
+    if (ready) return setSelectedTr(ready)
+    let live = true
+    setSelectedTr('…')
+    translationOf(selected).then(tr => live && setSelectedTr(tr))
+    return () => {
+      live = false
+    }
+  }, [selected])
   const panelRef = useRef<HTMLDivElement>(null)
 
   // 화면 맨 아래에 붙는 것들(검토 패널의 아래 탭 등)이 이 패널을 가리지 않게 높이를 알린다
@@ -298,6 +312,34 @@ export default function ReadingPanel() {
           style={{ height: 5, marginTop: -3, cursor: 'row-resize', flex: 'none' }}
         />
       )}
+      {selected && (
+        <div
+          className="paper-read-sentence"
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            padding: '6px 12px',
+            borderBottom: `1px solid ${C.border}`,
+            borderLeft: `4px solid ${C.accent}`,
+            background: C.cur,
+            flex: 'none',
+          }}
+        >
+          <div style={{ flex: 1, color: C.tr, fontSize: 15.5, fontWeight: 500, lineHeight: 1.6 }}>
+            <MathText text={selectedTr} />
+          </div>
+          <button
+            type="button"
+            className="btn btn-link btn-sm"
+            title="닫기"
+            style={{ padding: '0 4px', color: C.dim, textDecoration: 'none' }}
+            onClick={() => setSelectedSentence(null)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div
         style={{
           display: 'flex',
@@ -310,7 +352,7 @@ export default function ReadingPanel() {
       >
         <b style={{ fontWeight: 600 }}>문단 해석</b>
         <span style={{ color: C.dim, fontSize: 12 }}>
-          문장 클릭(편집기·PDF) · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면
+          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면
         </span>
         <span style={{ flex: 1 }} />
         {status && (
@@ -336,55 +378,52 @@ export default function ReadingPanel() {
           )}
           {!notFound && !paragraph && (
             <div style={{ color: C.dim }}>
-              본문 문단에 커서를 두거나 PDF 에서 문장을 누르면, 그 문단의 문장마다 번역과 어려운 단어 뜻이 여기 나옵니다.
+              본문 문단에 커서를 두거나 PDF 에서 문장을 누르면, 그 문단의 한국어 해석이 여기 나옵니다.
             </div>
           )}
-          {!notFound &&
-            paragraph?.sentences.map(s => {
-              const prep = sentencePrep(s.key)
-              const live = liveTr.get(s.key)
-              const isCur = s.key === current
-              return (
-                <div
-                  key={`${s.from}:${s.key}`}
-                  data-current={isCur}
-                  style={{
-                    padding: '5px 8px',
-                    margin: '2px 0',
-                    borderRadius: 6,
-                    background: isCur ? C.cur : 'transparent',
-                    borderLeft: `3px solid ${isCur ? C.accent : 'transparent'}`,
-                  }}
-                >
-                  <div
+          {!notFound && paragraph && (
+            <p style={{ margin: '2px 0', color: C.tr, fontSize: 14.5, lineHeight: 1.8 }}>
+              {paragraph.sentences.map(s => {
+                const tr = sentencePrep(s.key)?.tr || liveTr.get(s.key)
+                const isCur = s.key === current
+                return (
+                  <span
+                    key={`${s.from}:${s.key}`}
+                    data-current={isCur}
                     onClick={() => goTo(s.from, s.to)}
                     title="편집기에서 이 문장으로"
-                    style={{ color: C.dim, cursor: 'pointer', fontSize: 12.5 }}
+                    style={{
+                      cursor: 'pointer',
+                      borderRadius: 3,
+                      padding: '1px 0',
+                      background: isCur ? C.cur : 'transparent',
+                      boxShadow: isCur ? `inset 0 -2px 0 ${C.accent}` : 'none',
+                    }}
                   >
-                    <MathText text={readableLatex(s.key, keys => citeLabelFor(view!.state.doc, keys))} />
-                  </div>
-                  <div style={{ color: C.tr, fontSize: 14.5, fontWeight: 500 }}>
-                    {prep ? (
-                      <MathText text={prep.tr} />
-                    ) : live ? (
-                      <MathText text={live} />
+                    {tr ? (
+                      <MathText text={tr} />
                     ) : (
-                      <span style={{ color: C.dim, fontSize: 12, fontWeight: 400 }}>
-                        {st?.status === 'running' ? '해석 준비 중… ' : '아직 해석이 없습니다. '}
+                      <span style={{ color: C.dim, fontSize: 12 }}>
+                        [{st?.status === 'running' ? '해석 준비 중' : '해석 없음'}{' '}
                         <button
                           type="button"
                           className="btn btn-link btn-sm"
-                          style={{ padding: 0, fontSize: 12 }}
-                          onClick={() => translateNow(s.key)}
+                          style={{ padding: 0, fontSize: 12, verticalAlign: 'baseline' }}
+                          onClick={e => {
+                            e.stopPropagation()
+                            translateNow(s.key)
+                          }}
                         >
                           바로 번역
                         </button>
+                        ]
                       </span>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
+                    )}{' '}
+                  </span>
+                )
+              })}
+            </p>
+          )}
         </div>
       )}
     </div>
