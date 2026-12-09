@@ -86,8 +86,10 @@ server {
 ## Visual 편집기, 댓글, 한글 PDF
 
 - **Visual 편집기를 PDF 처럼**
-  - `\cite{}` 는 PDF 와 같은 번호 `[1]`(컴파일 결과 `output.aux`)로 보인다.
-  - figure/table 은 마지막 PDF 에서 그 부분을 잘라(SyncTeX) 그림으로 보여 주고, 누르면 LaTeX 원문이 나온다.
+  - `\cite{}` 는 `[1]`, `\ref`/`\eqref` 는 `I`, `(8)`, `IV-D` 처럼 PDF 와 같은 번호로 보인다
+    (컴파일 결과 `output.aux`). 번호 붙는 수식은 줄마다 오른쪽에 `(n)` 이 붙는다.
+  - table 은 HTML 표로, algorithm 은 번호 매긴 줄과 들여쓰기로, figure 는 원고에 쓰인 그림 파일과
+    캡션으로 원고에서 직접 그린다. 누르면 LaTeX 원문이 나온다.
   - IEEE 키워드 환경은 `Index Terms—…` 로 보인다.
   - 본체 연결 고리는 `frontend/js/features/source-editor/extensions/visual/paper-visual-hooks.ts` 다.
 - **문장 클릭:** 편집기나 PDF 에서 문장을 누르면 그 문장을 칠하고 바로 아래 한 줄 번역을 단다
