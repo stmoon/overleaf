@@ -20,6 +20,7 @@ import { useProjectContext } from '@/shared/context/project-context'
 import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-path'
 import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
 import { useEditorOpenDocContext } from '@/features/ide-react/context/editor-open-doc-context'
+import { useThemeToggle } from '../util/theme-toggle'
 
 const HEIGHT_KEY = 'paper-read-panel-height'
 const OPEN_KEY = 'paper-read-panel-open'
@@ -137,6 +138,7 @@ function useFullscreenToggle() {
 
 export default function ReadingPanel() {
   useFullscreenToggle()
+  useThemeToggle()
   useCompileBridge()
   const [open, setOpen] = useState(() => load(OPEN_KEY, true))
   const [height, setHeight] = useState(() => load(HEIGHT_KEY, 220))
@@ -352,7 +354,7 @@ export default function ReadingPanel() {
       >
         <b style={{ fontWeight: 600 }}>문단 해석</b>
         <span style={{ color: C.dim, fontSize: 12 }}>
-          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면
+          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕
         </span>
         <span style={{ flex: 1 }} />
         {status && (
