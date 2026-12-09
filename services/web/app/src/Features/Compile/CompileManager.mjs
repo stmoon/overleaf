@@ -73,6 +73,7 @@ async function compile(projectId, userId, options = {}) {
     // _build_request
     compiler: 1,
     imageName: 1,
+    paperKoreanPdf: 1, // paper-assistant: 한글 PDF 도 만들지
     'overleaf.history.id': 1,
     ...(options.compileFromHistory ? {} : { rootDoc_id: 1, rootFolder: 1 }),
   })

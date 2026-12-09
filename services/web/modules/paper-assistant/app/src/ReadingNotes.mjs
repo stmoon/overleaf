@@ -25,6 +25,9 @@ const HEADER = [
   '  번역과 뜻은 직접 고쳐도 되고 고친 것을 그대로 씁니다. 원고에서 사라진 문장은 지워집니다. -->',
 ]
 
+// 예전에 잘못 문장으로 잡힌 LaTeX 앞부분 설정은 버린다
+const PREAMBLE = /\\(documentclass|usepackage|newcommand|renewcommand|newenvironment|begin\{document\})/
+
 const ITEM_RE = /^- \*\*(.+?)\*\*: ?(.*)$/
 
 export function normalize(s) {
@@ -120,7 +123,7 @@ export function mergeReading(file, prepared, docsText) {
   for (const src of [prepared?.sentences || {}, file?.sentences || {}]) {
     for (const [key, v] of Object.entries(src)) {
       const k = normalize(key)
-      if (!k) continue
+      if (!k || PREAMBLE.test(k)) continue
       const at = text.indexOf(k)
       if (at < 0) continue
       pos.set(k, at)

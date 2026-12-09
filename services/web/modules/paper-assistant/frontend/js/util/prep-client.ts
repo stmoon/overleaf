@@ -1,7 +1,7 @@
 // 미리 준비한 해석(문장 번역·어려운 단어·단어 뜻)을 받아 두고(PaperReviewer web/js/gloss.js 방식),
 // 원고가 바뀌면 아직 없는 단어·문장만 서버에 맡긴다. 준비 중이면 3초마다 진행률을 보고 다시 받는다.
 // 해석은 프로젝트 안 reading.md 에 저장되어 있어, 열자마자 그 파일 내용이 온다.
-import { aiApi, PrepData, usableProvider } from './api'
+import { aiApi, errorMessage, PrepData, usableProvider } from './api'
 import { extract, normalizeSentence } from './prep-text'
 
 const POLL_MS = 3000
@@ -114,4 +114,23 @@ export function wordMeaning(
   }
   const m = data.words[word.toLowerCase()]
   return m ? { word, meaning: m } : null
+}
+
+const liveTr = new Map<string, Promise<string>>()
+
+/** 문장 번역: 미리 준비한 것, 없으면 바로 물어 본다 (한 번 물은 것은 기억) */
+export function translationOf(key: string): Promise<string> {
+  const ready = sentencePrep(key)?.tr
+  if (ready) return Promise.resolve(ready)
+  let p = liveTr.get(key)
+  if (!p) {
+    p = (async () => {
+      const provider = await usableProvider()
+      const r = await aiApi.define({ provider, kind: 'translate', word: '-', sentence: key })
+      return r.text.trim()
+    })()
+    p.catch(() => liveTr.delete(key))
+    liveTr.set(key, p)
+  }
+  return p.catch(err => `⚠ ${errorMessage(err)}`)
 }

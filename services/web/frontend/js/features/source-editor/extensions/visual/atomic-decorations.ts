@@ -30,6 +30,11 @@ import {
 } from '../../utils/tree-operations/environments'
 import { MathWidget } from './visual-widgets/math'
 import { IconBraceWidget } from './visual-widgets/icon-brace'
+import {
+  paperVisualHooks,
+  PaperCiteWidget,
+  PaperKeywordsWidget,
+} from './paper-visual-hooks'
 import { TeXWidget } from './visual-widgets/tex'
 import {
   createCharacterCommand,
@@ -231,6 +236,32 @@ const createDecorations = (
 
       if (nodeRef.type.is('$Environment')) {
         const envName = getUnstarredEnvironmentName(nodeRef.node, state)
+
+        // paper-assistant: 그림·표·알고리즘을 원고에서 직접 그린 모습으로 (커서가 들어오면 원문)
+        if (
+          envName &&
+          ['figure', 'table', 'algorithm'].includes(envName) &&
+          paperVisualHooks.floatWidget
+        ) {
+          const beginLine = state.doc.lineAt(nodeRef.from)
+          const endLine = state.doc.lineAt(nodeRef.to)
+          if (shouldDecorate(state, { from: beginLine.from, to: endLine.to })) {
+            const widget = paperVisualHooks.floatWidget(state, {
+              name: envName,
+              from: beginLine.from,
+              to: endLine.to,
+            })
+            if (widget) {
+              decorations.push(
+                Decoration.replace({ widget, block: true }).range(
+                  beginLine.from,
+                  endLine.to
+                )
+              )
+              return false
+            }
+          }
+        }
         const hideInEnvironmentTypes = [
           'figure',
           'table',
@@ -394,6 +425,23 @@ const createDecorations = (
               listDepth++
               break
 
+            case 'IEEEkeywords':
+            case 'keywords':
+              // paper-assistant: PDF 처럼 "Index Terms—키워드, ..." 한 줄로
+              if (shouldDecorate(state, nodeRef)) {
+                const line = state.doc.lineAt(nodeRef.to)
+                const rest = state.sliceDoc(nodeRef.to, line.to)
+                const to =
+                  !rest.trim() && line.number < state.doc.lines
+                    ? line.to + 1
+                    : nodeRef.to
+                decorations.push(
+                  Decoration.replace({
+                    widget: new PaperKeywordsWidget(),
+                  }).range(nodeRef.from, to)
+                )
+              }
+              break
             case 'abstract':
               if (shouldDecorate(state, nodeRef)) {
                 decorations.push(
@@ -500,6 +548,16 @@ const createDecorations = (
               listDepth--
               break
 
+            case 'IEEEkeywords':
+            case 'keywords':
+              if (shouldDecorate(state, nodeRef)) {
+                const line = state.doc.lineAt(nodeRef.from)
+                const before = state.sliceDoc(line.from, nodeRef.from)
+                const from =
+                  !before.trim() && line.number > 1 ? line.from - 1 : nodeRef.from
+                decorations.push(Decoration.replace({}).range(from, nodeRef.to))
+              }
+              break
             case 'abstract':
               if (shouldDecorate(state, nodeRef)) {
                 decorations.push(
@@ -667,6 +725,27 @@ const createDecorations = (
             .getChild('BibKeyArgument')
             ?.getChild('ShortTextArgument')
 
+          // paper-assistant: PDF 와 같은 번호 [1, 2]
+          const keys = argumentNode
+            ? state
+                .sliceDoc(argumentNode.from, argumentNode.to)
+                .replace(/^\{|\}$/g, '')
+                .split(',')
+                .map(k => k.trim())
+                .filter(Boolean)
+            : []
+          const label = keys.length
+            ? paperVisualHooks.citeLabel?.(state, keys)
+            : null
+          if (label) {
+            decorations.push(
+              Decoration.replace({
+                widget: new PaperCiteWidget(label),
+              }).range(nodeRef.from, nodeRef.to)
+            )
+            return false
+          }
+
           decorations.push(
             ...decorateArgumentBraces(
               new IconBraceWidget('📚'),
@@ -683,6 +762,25 @@ const createDecorations = (
         const argumentNode = nodeRef.node
           .getChild('RefArgument')
           ?.getChild('ShortTextArgument')
+
+        // paper-assistant: PDF 와 같은 번호 (식 (8), 표 I, 절 IV-D)
+        if (argumentNode && paperVisualHooks.refLabel && shouldDecorate(state, nodeRef)) {
+          const command = state.sliceDoc(nodeRef.from, argumentNode.from).trim()
+          const key = state
+            .sliceDoc(argumentNode.from, argumentNode.to)
+            .replace(/^\{|\}$/g, '')
+            .trim()
+          const label = key ? paperVisualHooks.refLabel(state, command, key) : null
+          if (label) {
+            decorations.push(
+              Decoration.replace({ widget: new PaperCiteWidget(label) }).range(
+                nodeRef.from,
+                nodeRef.to
+              )
+            )
+            return false
+          }
+        }
 
         const shouldShowBraces =
           !shouldDecorate(state, nodeRef) ||
@@ -772,7 +870,14 @@ const createDecorations = (
             decorations.push(
               Decoration.replace({
                 widget: new MathWidget(
-                  math.content,
+                  // paper-assistant: 줄마다 수식 번호 \tag{n} 을 넣는다
+                  (math.displayMode &&
+                    paperVisualHooks.equationMath?.(
+                      state,
+                      ancestorNode.from,
+                      math.content
+                    )) ||
+                    math.content,
                   math.displayMode,
                   commandDefinitions
                 ),

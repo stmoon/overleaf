@@ -6,9 +6,13 @@ import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
 import PaperAiController from './PaperAiController.mjs'
 import PaperGitController from './PaperGitController.mjs'
 import PaperProjectController from './PaperProjectController.mjs'
+import ReviewController from './ReviewController.mjs'
+import KoreanPdfController from './KoreanPdfController.mjs'
+import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
 
 const rateLimiters = {
   ai: new RateLimiter('paper-ai', { points: 60, duration: 60 }),
+  comment: new RateLimiter('paper-comment', { points: 120, duration: 60 }),
   define: new RateLimiter('paper-ai-define', { points: 120, duration: 60 }),
   gitWrite: new RateLimiter('paper-git-write', { points: 30, duration: 60 }),
   latexdiff: new RateLimiter('paper-git-latexdiff', {
@@ -111,6 +115,28 @@ export default {
       limit('latexdiff'),
       PaperGitController.latexdiff
     )
+    // 한글 PDF 자동 생성 선택
+    webRouter.get('/project/:Project_id/paper/korean-pdf', login, read, KoreanPdfController.get)
+    webRouter.post('/project/:Project_id/paper/korean-pdf', login, write, KoreanPdfController.set)
+
+    // 댓글(리뷰 패널): 커뮤니티 판에 빠진 서버 경로 (ReviewController.mjs)
+    ProjectEditorHandler.trackChangesAvailable = true
+    const p = '/project/:Project_id'
+    const review = AuthorizationMiddleware.ensureUserCanWriteOrReviewProjectContent
+    const resolver = AuthorizationMiddleware.ensureUserCanDeleteOrResolveThread
+    webRouter.get(`${p}/threads`, login, read, ReviewController.getThreads)
+    webRouter.get(`${p}/ranges`, login, read, ReviewController.getRanges)
+    webRouter.get(`${p}/changes/users`, login, read, ReviewController.getChangesUsers)
+    webRouter.post(`${p}/thread/:thread_id/messages`, login, review, limit('comment'), ReviewController.sendComment)
+    webRouter.post(`${p}/thread/:thread_id/messages/:message_id/edit`, login, review, limit('comment'), ReviewController.editMessage)
+    webRouter.delete(`${p}/thread/:thread_id/messages/:message_id`, login, write, ReviewController.deleteMessage)
+    webRouter.delete(`${p}/thread/:thread_id/own-messages/:message_id`, login, review, ReviewController.deleteOwnMessage)
+    webRouter.post(`${p}/doc/:doc_id/thread/:thread_id/resolve`, login, resolver, ReviewController.resolveThread)
+    webRouter.post(`${p}/doc/:doc_id/thread/:thread_id/reopen`, login, resolver, ReviewController.reopenThread)
+    webRouter.delete(`${p}/doc/:doc_id/thread/:thread_id`, login, resolver, ReviewController.deleteThread)
+    webRouter.post(`${p}/doc/:doc_id/changes/accept`, login, write, ReviewController.acceptChanges)
+    webRouter.post(`${p}/track_changes`, login, write, ReviewController.setTrackChanges)
+
     webRouter.get(`${git}/remote`, login, write, PaperGitController.getRemote)
     webRouter.put(
       `${git}/remote`,

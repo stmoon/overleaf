@@ -4,7 +4,7 @@
 // 문서 전체 글의 위치로 바꿔 그 위치가 든 문장을 찾는다.
 import { splitSentences, wordsOf } from './prep-text'
 
-type TextItem = { str?: string; hasEOL?: boolean }
+type TextItem = { str?: string; hasEOL?: boolean; fontName?: string }
 type PdfPage = {
   getTextContent(opts: object): Promise<{ items: TextItem[] }>
 }
@@ -47,6 +47,16 @@ function isReadable(key: string) {
 export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
   let text = ''
   const pages: number[][] = []
+  // 줄마다 가장 많이 쓴 글꼴: 글꼴이 바뀌는 줄(제목 → 본문)은 문장을 끊는다
+  const lines: { from: number; font: string }[] = []
+  let line = { from: 0, fonts: new Map<string, number>() }
+  const endLine = () => {
+    let font = ''
+    let most = 0
+    for (const [f, n] of line.fonts) if (n > most) (font = f), (most = n)
+    if (most) lines.push({ from: line.from, font })
+    line = { from: text.length, fonts: new Map() }
+  }
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n)
     const content = await page.getTextContent(VIEWER_TEXT_OPTIONS)
@@ -56,10 +66,22 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
       // 빈 조각은 화면에 span 을 만들지 않는다 (pdf.js TextLayer: hasText 일 때만 붙임)
       if (item.str !== '') starts.push(text.length)
       text += item.str
-      if (item.hasEOL) text += '\n'
+      const letters = item.str.replace(/[^A-Za-z]/g, '').length
+      if (letters && item.fontName) {
+        line.fonts.set(item.fontName, (line.fonts.get(item.fontName) || 0) + letters)
+      }
+      if (item.hasEOL) {
+        text += '\n'
+        endLine()
+      }
     }
     pages.push(starts)
     text += '\n\n'
+    endLine()
+  }
+  const breaks: number[] = []
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].font !== lines[i - 1].font) breaks.push(lines[i].from)
   }
 
   // 참고문헌 뒤는 읽기 도움을 만들지 않는다 (PaperReviewer 도 본문만)
@@ -68,11 +90,32 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
 
   const sentences: PdfSentence[] = []
   for (const s of splitSentences(text)) {
-    const key = sentenceKey(s.text)
-    if (s.from < end && isReadable(key)) sentences.push({ from: s.from, to: s.to, key })
+    for (const piece of cutAt(text, s.from, s.to, breaks)) {
+      const key = sentenceKey(text.slice(piece.from, piece.to))
+      if (piece.from < end && isReadable(key)) sentences.push({ ...piece, key })
+    }
   }
   const words = [...new Set(wordsOf(sentenceKey(text.slice(0, end))))]
   return { text, pages, sentences, words }
+}
+
+/** [from, to) 를 끊는 위치(breaks)에서 나누고 앞뒤 공백을 뺀다 */
+function cutAt(text: string, from: number, to: number, breaks: number[]) {
+  const out: { from: number; to: number }[] = []
+  let start = from
+  const push = (a: number, b: number) => {
+    while (a < b && /\s/.test(text[a])) a++
+    while (b > a && /\s/.test(text[b - 1])) b--
+    if (b > a) out.push({ from: a, to: b })
+  }
+  for (const b of breaks) {
+    if (b > start && b < to) {
+      push(start, b)
+      start = b
+    }
+  }
+  push(start, to)
+  return out
 }
 
 /** 문서 글의 위치가 든 문장 */

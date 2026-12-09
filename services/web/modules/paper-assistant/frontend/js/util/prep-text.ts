@@ -150,7 +150,16 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
     }
     if (sentences.length) out.push({ from, to, sentences })
   }
-  for (let i = frontMatterEnd(lines); i < lines.length; i++) {
+  // LaTeX 는 \begin{document} 와 \end{document} 사이만 본문이다 (앞부분 설정은 문장이 아니다)
+  let start = frontMatterEnd(lines)
+  let end = lines.length
+  const begin = lines.findIndex(l => /^\s*\\begin\{document\}/.test(l))
+  if (begin >= 0) {
+    start = begin + 1
+    const stop = lines.findIndex((l, i) => i > begin && /^\s*\\end\{document\}/.test(l))
+    if (stop >= 0) end = stop
+  }
+  for (let i = start; i < end; i++) {
     const line = lines[i]
     if (/^\s*(```|~~~)/.test(line)) {
       flush()

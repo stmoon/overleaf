@@ -5,7 +5,8 @@
 //  - 더블클릭(소스로 이동)과 글 선택은 그대로 둔다
 import { editorBridge } from './editor-bridge'
 import { hideTip, showTip, tipShown } from './hover-tip'
-import { wordMeaning } from './prep-client'
+import { translationOf, wordMeaning } from './prep-client'
+import { setMathText } from './math-text'
 import { buildPdfIndex, PdfDoc, PdfIndex, PdfSentence, sentenceAt } from './pdf-text'
 import { LETTER, SourceParagraph, SourceSentence } from './prep-text'
 import { matchSource, sourceParagraphs } from './source-index'
@@ -31,7 +32,10 @@ const CLICK_DELAY = 260 // 더블클릭(SyncTeX)과 구별
 const STYLE = `
 .paper-read-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .paper-read-hl { position: absolute; background: rgba(124, 58, 237, .16); border-bottom: 2px solid #7c3aed;
-  border-radius: 2px; }`
+  border-radius: 2px; }
+.paper-read-tr { position: absolute; box-sizing: border-box; padding: 2px 8px; border-radius: 3px;
+  font: 12.5px/1.5 "Pretendard", "Noto Sans KR", sans-serif; color: #5b21b6; background: #f6f3ff;
+  border-left: 3px solid #c4b5fd; box-shadow: 0 2px 6px rgba(0,0,0,.18); z-index: 4; }`
 
 let styled = false
 function ensureStyle() {
@@ -221,9 +225,15 @@ export class PdfReader {
   /** 누른 곳의 PDF 문장을 칠하고, 맞는 원고 문단을 패널에 알린다 */
   select(global: number) {
     const sentence = this.index ? sentenceAt(this.index, global) : null
-    this.open = sentence
-    this.paint()
+    // 같은 문장을 다시 누르면 닫는다
+    if (sentence && this.open && sentence.from === this.open.from) {
+      this.close()
+      return
+    }
     const match = this.sourceAt(global)
+    this.open = sentence
+    this.trKey = match?.sentence.key ?? null
+    this.paint()
     window.dispatchEvent(
       new CustomEvent<ReadEventDetail>(READ_EVENT, {
         detail: { paragraph: match?.paragraph ?? null, sentence: match?.sentence ?? null },
@@ -242,8 +252,11 @@ export class PdfReader {
     return matchSource(sourceParagraphs(view.state.doc), text.slice(from, to))
   }
 
+  trKey: string | null = null
+
   close() {
     this.open = null
+    this.trKey = null
     this.wrapper.container.querySelectorAll('.paper-read-layer').forEach(el => el.remove())
   }
 
@@ -252,7 +265,8 @@ export class PdfReader {
     this.wrapper.container.querySelectorAll('.paper-read-layer').forEach(el => el.remove())
     const open = this.open
     if (!open) return
-    for (const { page, rects } of this.rectsOf(open.from, open.to)) {
+    const pages = this.rectsOf(open.from, open.to)
+    pages.forEach(({ page, rects }, i) => {
       const layer = document.createElement('div')
       layer.className = 'paper-read-layer'
       for (const r of rects) {
@@ -261,8 +275,26 @@ export class PdfReader {
         place(hl, r)
         layer.append(hl)
       }
+      // 문장 바로 아래 작은 한 줄 번역 (PaperReviewer 처럼, 원고 문장으로 준비한 번역)
+      if (this.trKey && i === pages.length - 1 && rects.length) {
+        const key = this.trKey
+        const last = rects[rects.length - 1]
+        const line = rects.filter(r => Math.abs(r.top - last.top) < 3)
+        const left = Math.min(...rects.map(r => r.left))
+        const right = Math.max(...rects.map(r => r.right))
+        const tr = document.createElement('div')
+        tr.className = 'paper-read-tr'
+        tr.style.left = `${left}px`
+        tr.style.top = `${Math.max(...line.map(r => r.bottom)) + 3}px`
+        tr.style.width = `${Math.max(240, right - left)}px`
+        tr.textContent = '…'
+        translationOf(key).then(text => {
+          if (this.trKey === key) setMathText(tr, text)
+        })
+        layer.append(tr)
+      }
       page.append(layer)
-    }
+    })
   }
 
   // ---- Ctrl(⌘)+마우스: 단어 뜻 ----

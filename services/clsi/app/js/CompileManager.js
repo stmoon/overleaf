@@ -14,6 +14,7 @@ import ClsiMetrics from './Metrics.js'
 import DraftModeManager from './DraftModeManager.js'
 import TikzManager from './TikzManager.js'
 import MarkdownManager from './MarkdownManager.js'
+import KoreanPdfManager from './KoreanPdfManager.js'
 import LockManager from './LockManager.js'
 import Errors from './Errors.js'
 import CommandRunner from './CommandRunner.js'
@@ -300,6 +301,32 @@ async function doCompile(request, stats, timings) {
   }
 
   timings.compile = Date.now() - compileStart
+
+  // 한글 PDF (output-ko.pdf): 프로젝트에서 켰을 때만, 해석 파일(reading.md)의 번역으로 바꾼 사본을 한 번 더 컴파일한다
+  if (request.paperKoreanPdf && !request.draft && request.check !== 'validate') {
+    const koStart = Date.now()
+    const made = await KoreanPdfManager.buildKoreanPdf({
+      compileDir,
+      rootResourcePath: request.rootResourcePath,
+      resourceList,
+      runLatex: directory =>
+        LatexRunner.promises.runLatex(`${compileName}-ko`, {
+          directory,
+          mainFile: request.rootResourcePath,
+          compiler: request.compiler,
+          timeout: request.timeout,
+          image: request.imageName,
+          flags: request.flags,
+          environment: env,
+          compileGroup: request.compileGroup,
+          stopOnFirstError: false,
+          stats: {},
+          timings: {},
+        }),
+    })
+    timings.compileKo = Date.now() - koStart
+    logger.debug({ projectId, made, ms: timings.compileKo }, 'korean pdf')
+  }
 
   // Record the PNGs this compile flagged as "slow" so the next sync can convert
   // them to PDFs (see HistoryResourceWriter).

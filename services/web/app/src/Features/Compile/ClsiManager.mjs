@@ -742,6 +742,7 @@ async function _buildRequest(project, projectId, userId, options) {
     project = await ProjectGetter.promises.getProject(projectId, {
       compiler: 1,
       imageName: 1,
+      paperKoreanPdf: 1, // paper-assistant: 한글 PDF 도 만들지
       'overleaf.history.id': 1,
       ...(options.compileFromHistory ? {} : { rootDoc_id: 1, rootFolder: 1 }),
     })
@@ -1195,6 +1196,8 @@ function _finaliseRequest(projectId, options, project, docs, files) {
         timeout: options.timeout,
         imageName: project.imageName,
         draft: Boolean(options.draft),
+        // paper-assistant: 해석 파일(reading.md)의 번역으로 한글 PDF(output-ko.pdf)도 만든다
+        paperKoreanPdf: Boolean(project.paperKoreanPdf),
         // enable for premium compiles only
         png2pdf: Boolean(options.png2pdf) && hasPremiumCompiles,
         // enable for premium compiles on an image that has a checkpointing build

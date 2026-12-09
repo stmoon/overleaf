@@ -77,6 +77,8 @@ const compileOptionsSchema = z.strictObject({
   imageName: z.string().optional(),
   draft: z.boolean().optional(),
   png2pdf: z.boolean().optional(),
+  // paper-assistant: reading.md 번역으로 한글 PDF(output-ko.pdf)도 만든다
+  paperKoreanPdf: z.boolean().optional(),
   stopOnFirstError: z.boolean().optional(),
   check: z.string().optional(),
   // wire reality: web (ClsiManager.mjs) always sends an array of flag

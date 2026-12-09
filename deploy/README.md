@@ -80,8 +80,26 @@ server {
 - **아래 "문단 해석" 패널**: 편집기 커서가 있는 문단, 또는 PDF 에서 누른 문장의 원고 문단을
   문장마다 영어 원문 / 한국어 번역 / 어려운 단어로 보여준다. PDF 문장은 앞뒤 단어로 원고 문장을 찾는다
   (편집기에 열린 파일 안에서). 문장을 누르면 편집기에서 그 문장으로 간다. 위 경계를 끌어 높이를 바꾸고 `접기`로 접는다.
-- **Alt+Enter**: 마우스가 있는 쪽(원고 또는 PDF)을 전체 화면으로. 다시 누르면 나란히 보기로 돌아온다.
+- **Ctrl(⌘)+Shift+Enter**: 마우스가 있는 쪽(원고 또는 PDF)을 전체 화면으로. 다시 누르면 나란히 보기로 돌아온다.
 - PDF 더블클릭(소스로 이동)과 글 선택은 그대로다. 아직 준비되지 않은 문장은 패널의 `바로 번역`으로 묻는다.
+
+## Visual 편집기, 댓글, 한글 PDF
+
+- **Visual 편집기를 PDF 처럼**
+  - `\cite{}` 는 PDF 와 같은 번호 `[1]`(컴파일 결과 `output.aux`)로 보인다.
+  - figure/table 은 마지막 PDF 에서 그 부분을 잘라(SyncTeX) 그림으로 보여 주고, 누르면 LaTeX 원문이 나온다.
+  - IEEE 키워드 환경은 `Index Terms—…` 로 보인다.
+  - 본체 연결 고리는 `frontend/js/features/source-editor/extensions/visual/paper-visual-hooks.ts` 다.
+- **문장 클릭:** 편집기나 PDF 에서 문장을 누르면 그 문장을 칠하고 바로 아래 한 줄 번역을 단다
+  (PaperReviewer 처럼). 아래 패널에는 문단 전체가 원문/번역(수식 렌더링)으로 나온다.
+- **댓글:** 커뮤니티 판에 빠진 댓글 서버 경로(`/threads`, `/thread/:id/messages` 등)를
+  `modules/paper-assistant/app/src/ReviewController.mjs` 가 chat 서비스·document-updater 로 이어 준다.
+- **한글 PDF**
+  - PDF 위 `[영문] [한글]` 탭으로 바꿔 본다.
+  - `한글 PDF 자동 생성` 을 켜면(프로젝트마다, 기본 끔) 컴파일할 때
+    `reading.md` 번역으로 원고 문장을 바꾼 사본을 kotex 로 한 번 더 컴파일해 `output-ko.pdf` 를 만든다
+    (CLSI `KoreanPdfManager.js`).
+  - 컴파일 시간이 두 배쯤 걸린다. 번역이 없는 문장과 제목·캡션은 영어로 남는다.
 
 ## 업로드 크기
 

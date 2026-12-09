@@ -3,15 +3,22 @@
 //    영어 원문 / 한국어 번역 / 어려운 단어 뜻 (원고 LaTeX·Markdown 문장으로 미리 준비한 것)
 //  - 준비되지 않은 문장은 "바로 번역" 으로 묻는다
 //  - 문장을 누르면 편집기에서 그 문장으로 간다
-//  - Alt+Enter: 마우스가 있는 쪽(원고 또는 PDF)을 전체 화면으로, 다시 누르면 나란히
+//  - Ctrl(⌘)+Shift+Enter: 마우스가 있는 쪽(원고 또는 PDF)을 전체 화면으로, 다시 누르면 나란히
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLayoutContext } from '@/shared/context/layout-context'
-import { aiApi, errorMessage, usableProvider } from '../util/api'
 import { editorBridge } from '../util/editor-bridge'
-import { onPrepChange, prepStatus, sentencePrep } from '../util/prep-client'
+import { onPrepChange, prepStatus, sentencePrep, translationOf } from '../util/prep-client'
 import { paragraphAt, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { sourceParagraphs } from '../util/source-index'
+import { readableLatex, setMathText } from '../util/math-text'
+import { setCompileInfo } from '../util/compile-info'
+import { citeLabelFor } from '../extensions/paper-visual'
+import { useDetachCompileContext } from '@/shared/context/detach-compile-context'
+import { useProjectContext } from '@/shared/context/project-context'
+import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-path'
+import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
+import { useEditorOpenDocContext } from '@/features/ide-react/context/editor-open-doc-context'
 
 const HEIGHT_KEY = 'paper-read-panel-height'
 const OPEN_KEY = 'paper-read-panel-open'
@@ -21,8 +28,10 @@ const C = {
   head: 'var(--bg-secondary-themed, #f4f5f6)',
   text: 'var(--content-primary-themed, #1b222c)',
   dim: 'var(--content-secondary-themed, #5d6879)',
-  tr: '#6d28d9',
-  cur: 'rgba(124, 58, 237, .10)',
+  // 번역은 테마의 기본 글자색(어두운 테마 흰색, 밝은 테마 검정)으로 잘 보이게
+  tr: 'var(--content-primary-themed, #1b222c)',
+  accent: '#a78bfa',
+  cur: 'rgba(124, 58, 237, .14)',
 }
 
 function load<T>(key: string, fallback: T): T {
@@ -39,9 +48,47 @@ function save(key: string, value: unknown) {
   } catch {}
 }
 
+/** 수식을 그려 보여 주는 글 (MathJax 가 DOM 을 바꾸므로 React 가 자식을 그리지 않는다) */
+function MathText({ text, style }: { text: string; style?: React.CSSProperties }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (ref.current) setMathText(ref.current, text)
+  }, [text])
+  return <span ref={ref} style={style} />
+}
+
+/** 마지막 컴파일 결과와 열린 파일 경로를 Visual 편집기 장식(그림·표 PDF, 인용 번호)에 알린다 */
+function useCompileBridge() {
+  const { projectId, project } = useProjectContext()
+  const { pdfFile, clsiServerId, fileList } = useDetachCompileContext() as any
+  const { pathInFolder, dirname } = useFileTreePathContext()
+  const { getCurrentDocumentId } = useEditorManagerContext()
+  const { openDocName } = useEditorOpenDocContext()
+  useEffect(() => {
+    if (!pdfFile?.pdfUrl) return setCompileInfo(null)
+    const docId = getCurrentDocumentId()
+    const rootDocId = project?.rootDocId
+    let file = docId ? pathInFolder(docId) : null
+    // SyncTeX 는 folder/main.tex 를 folder/./main.tex 로 본다 (use-synctex 와 같다)
+    const rootDir = rootDocId ? dirname(rootDocId) : null
+    if (file && rootDir) file = file.replace(RegExp(`^${rootDir}`), `${rootDir}/.`)
+    const files = [...(fileList?.top || []), ...(fileList?.other || [])]
+    const aux = files.find((f: any) => f.path === 'output.aux')
+    setCompileInfo({
+      projectId,
+      pdfUrl: pdfFile.pdfUrl,
+      auxUrl: aux?.url,
+      build: pdfFile.build,
+      editorId: pdfFile.editorId,
+      clsiServerId,
+      file,
+    })
+  }, [pdfFile, clsiServerId, fileList, projectId, project, openDocName, pathInFolder, dirname, getCurrentDocumentId])
+}
+
 const liveTr = new Map<string, string>()
 
-/** Alt+Enter: 마우스(또는 포커스)가 있는 쪽을 전체 화면으로 / 다시 나란히 */
+/** Ctrl(⌘)+Shift+Enter: 마우스(또는 포커스)가 있는 쪽을 전체 화면으로 / 다시 나란히 */
 function useFullscreenToggle() {
   const { pdfLayout, changeLayout, setView } = useLayoutContext()
   // 마우스가 마지막으로 있던 쪽 (아래 패널·도구 막대 위에서는 바꾸지 않는다)
@@ -53,7 +100,8 @@ function useFullscreenToggle() {
       else if (el?.closest?.('.ide-redesign-editor-container')) lastPane.current = 'editor'
     }
     const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.shiftKey) return
+      // Ctrl+Shift+Enter (맥은 ⌘+Shift+Enter 도)
+      if (e.key !== 'Enter' || !e.shiftKey || !(e.ctrlKey || e.metaKey) || e.altKey) return
       e.preventDefault()
       e.stopPropagation()
       if (pdfLayout === 'flat') return changeLayout('sideBySide')
@@ -73,6 +121,7 @@ function useFullscreenToggle() {
 
 export default function ReadingPanel() {
   useFullscreenToggle()
+  useCompileBridge()
   const [open, setOpen] = useState(() => load(OPEN_KEY, true))
   const [height, setHeight] = useState(() => load(HEIGHT_KEY, 220))
   const [pos, setPos] = useState<number | null>(null) // 문단을 고른 원고 위치
@@ -81,6 +130,28 @@ export default function ReadingPanel() {
   const [, setTick] = useState(0)
   const rerender = useCallback(() => setTick(t => t + 1), [])
   const listRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  // 화면 맨 아래에 붙는 것들(검토 패널의 아래 탭 등)이 이 패널을 가리지 않게 높이를 알린다
+  useEffect(() => {
+    const el = panelRef.current
+    if (!el) return
+    const root = document.documentElement
+    if (!document.getElementById('paper-read-panel-style')) {
+      const st = document.createElement('style')
+      st.id = 'paper-read-panel-style'
+      st.textContent = '.review-panel-footer { bottom: var(--paper-read-panel-height, 0px) !important; }'
+      document.head.append(st)
+    }
+    const ro = new ResizeObserver(() =>
+      root.style.setProperty('--paper-read-panel-height', `${el.offsetHeight}px`)
+    )
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      root.style.removeProperty('--paper-read-panel-height')
+    }
+  }, [])
 
   // 편집기 커서를 따라간다
   useEffect(() => {
@@ -177,13 +248,7 @@ export default function ReadingPanel() {
   async function translateNow(key: string) {
     liveTr.set(key, '...')
     rerender()
-    try {
-      const provider = await usableProvider()
-      const r = await aiApi.define({ provider, kind: 'translate', word: '-', sentence: key })
-      liveTr.set(key, r.text.trim())
-    } catch (err) {
-      liveTr.set(key, `⚠ ${errorMessage(err)}`)
-    }
+    liveTr.set(key, await translationOf(key))
     rerender()
   }
 
@@ -197,6 +262,7 @@ export default function ReadingPanel() {
 
   return (
     <div
+      ref={panelRef}
       className="paper-read-panel"
       style={{
         flex: 'none',
@@ -228,11 +294,11 @@ export default function ReadingPanel() {
       >
         <b style={{ fontWeight: 600 }}>문단 해석</b>
         <span style={{ color: C.dim, fontSize: 12 }}>
-          편집기 커서나 PDF 문장 클릭 · Ctrl(⌘)+마우스 단어 뜻 · Alt+Enter 전체 화면
+          문장 클릭(편집기·PDF) · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면
         </span>
         <span style={{ flex: 1 }} />
         {status && (
-          <span title={st?.error || undefined} style={{ color: C.tr, fontSize: 12 }}>
+          <span title={st?.error || undefined} style={{ color: C.accent, fontSize: 12 }}>
             {status}
           </span>
         )}
@@ -271,7 +337,7 @@ export default function ReadingPanel() {
                     margin: '2px 0',
                     borderRadius: 6,
                     background: isCur ? C.cur : 'transparent',
-                    borderLeft: `3px solid ${isCur ? '#7c3aed' : 'transparent'}`,
+                    borderLeft: `3px solid ${isCur ? C.accent : 'transparent'}`,
                   }}
                 >
                   <div
@@ -279,15 +345,15 @@ export default function ReadingPanel() {
                     title="편집기에서 이 문장으로"
                     style={{ color: C.dim, cursor: 'pointer', fontSize: 12.5 }}
                   >
-                    {s.key}
+                    <MathText text={readableLatex(s.key, keys => citeLabelFor(view!.state.doc, keys))} />
                   </div>
-                  <div style={{ color: C.tr, fontSize: 14 }}>
+                  <div style={{ color: C.tr, fontSize: 14.5, fontWeight: 500 }}>
                     {prep ? (
-                      prep.tr
+                      <MathText text={prep.tr} />
                     ) : live ? (
-                      live
+                      <MathText text={live} />
                     ) : (
-                      <span style={{ color: C.dim, fontSize: 12 }}>
+                      <span style={{ color: C.dim, fontSize: 12, fontWeight: 400 }}>
                         {st?.status === 'running' ? '해석 준비 중… ' : '아직 해석이 없습니다. '}
                         <button
                           type="button"
@@ -300,24 +366,6 @@ export default function ReadingPanel() {
                       </span>
                     )}
                   </div>
-                  {prep && prep.gl.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 3 }}>
-                      {prep.gl.map(([w, m]) => (
-                        <span
-                          key={w}
-                          style={{
-                            fontSize: 11.5,
-                            padding: '0 6px',
-                            borderRadius: 999,
-                            background: '#f3efff',
-                            color: '#4c1d95',
-                          }}
-                        >
-                          <b style={{ fontWeight: 600 }}>{w}</b> {m}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )
             })}

@@ -89,6 +89,11 @@ function parse(body, callback) {
       default: false,
       type: 'boolean',
     })
+    response.paperKoreanPdf = _parseAttribute(
+      'paperKoreanPdf',
+      compile.options.paperKoreanPdf,
+      { default: false, type: 'boolean' }
+    )
     response.png2pdf = _parseAttribute('png2pdf', compile.options.png2pdf, {
       default: false,
       type: 'boolean',
