@@ -374,7 +374,8 @@ export default function ReadingPanel() {
           style={{ height: 5, marginTop: -3, cursor: 'row-resize', flex: 'none' }}
         />
       )}
-      {open && selected && (
+      {/* 한 문장 해석은 패널을 접어도 보인다 (접히는 것은 아래 문단 해석) */}
+      {selected && (
         <div
           className="paper-read-sentence"
           style={{
@@ -414,7 +415,7 @@ export default function ReadingPanel() {
       >
         <b style={{ fontWeight: 600 }}>{outline ? '장절 구조' : '문단 해석'}</b>
         <span style={{ color: C.dim, fontSize: 12 }}>
-          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · 장절 제목 클릭하면 구조 요약 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕 · Ctrl+B 왼쪽 탭 · Ctrl(⌘)+＋/− 글자 크기
+          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · 장절 제목 클릭하면 구조 요약 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕 · Ctrl+B 왼쪽 탭 · Ctrl+Alt+M 코멘트 · Ctrl(⌘)+＋/− 글자 크기
         </span>
         <span style={{ flex: 1 }} />
         {status && (

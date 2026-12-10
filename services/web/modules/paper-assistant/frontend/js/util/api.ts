@@ -187,6 +187,10 @@ export const gitApi = {
     getJSON<DiffResult>(
       `${base('git')}/diff?to=${encodeURIComponent(to)}${from ? `&from=${encodeURIComponent(from)}` : ''}`
     ),
+  file: (ref: string, path: string) =>
+    getJSON<{ ref: string; commit: string; path: string; content: string | null }>(
+      `${base('git')}/file?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}`
+    ),
   preview: (branch?: string) =>
     postJSON<DiffResult>(`${base('git')}/preview`, { body: { branch } }),
   commit: (message: string, branch?: string) =>

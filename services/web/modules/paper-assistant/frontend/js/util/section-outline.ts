@@ -130,7 +130,8 @@ export function sectionOutline(doc: Text, head: Heading) {
 
 // ---- 요약 (AI) ----
 
-const STORE_KEY = 'paper-outline-cache'
+// 요약 방식이 바뀌면 이름을 바꿔 예전 요약을 쓰지 않는다
+const STORE_KEY = 'paper-outline-cache-v2'
 const MAX_STORED = 400
 const memory = new Map<string, string>()
 
@@ -172,10 +173,11 @@ export async function summarizeParagraphs(title: string, texts: string[]): Promi
     const list = need.map((i, n) => `[${n + 1}] ${texts[i].slice(0, 3000)}`).join('\n\n')
     const prompt =
       `다음은 논문의 "${title}" 장절에 들어 있는 문단 ${need.length}개다 (LaTeX 원문).\n` +
-      '각 문단이 하는 일을 한국어 개조식 한 줄로 요약하라.\n' +
-      '- 40자 안팎, 명사형으로 끝낸다 (예: "지형 고도를 격자로 저장하는 방식 제시", "기존 연구의 한계 지적")\n' +
-      '- 문단의 역할(배경·문제 제기·방법·결과·한계 등)이 문장 안에서 드러나게. 괄호로 역할 이름을 따로 붙이지 않는다\n' +
-      '- 수식·인용 번호·LaTeX 명령은 쓰지 않는다\n' +
+      '글의 구조를 한눈에 보려고 한다. 각 문단이 글에서 맡은 역할을 아주 짧게 적어라. 내용을 요약하지 않는다.\n' +
+      '- 역할 이름 위주로 20자 이내. 예: "연구 배경", "기존 방식의 문제", "해결 방안", "제안 방법 개요", ' +
+      '"문제 정의", "가정", "기호 정의", "제약 조건", "실험 설정", "결과 비교", "한계", "향후 과제", "기여 요약"\n' +
+      '- 무엇에 대한 것인지 꼭 필요하면 " — " 뒤에 두세 단어만 붙인다. 예: "가정 — 질점 모델", "기존 방식의 문제 — 거리장 재계산"\n' +
+      '- 수식·인용 번호·LaTeX 명령·괄호는 쓰지 않는다\n' +
       `- 출력은 JSON 문자열 배열 하나만 (길이 ${need.length}, 문단 순서대로). 다른 글은 쓰지 않는다\n\n` +
       list
     const result = await aiApi.chat({ provider: 'anthropic', messages: [{ role: 'user', content: prompt }] })

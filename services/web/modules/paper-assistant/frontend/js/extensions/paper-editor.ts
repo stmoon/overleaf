@@ -8,6 +8,7 @@ import { editorBridge, openPaperRailTab } from '../util/editor-bridge'
 import { syncPrep, wordMeaning } from '../util/prep-client'
 import { paperVisual } from './paper-visual'
 import { sentenceLine } from './sentence-line'
+import { gitChanges } from './git-changes'
 import { hideTip, showTip, tipShown } from '../util/hover-tip'
 import { LETTER, paragraphAt } from '../util/prep-text'
 import { sourceParagraphs } from '../util/source-index'
@@ -209,6 +210,7 @@ function bridgePlugin(docName: string | null) {
 export const extension = (options: { docName?: string }): Extension => [
   paperVisual,
   sentenceLine,
+  gitChanges,
   bridgePlugin(options?.docName ?? null),
   // Overleaf 우클릭 메뉴(맥 Ctrl+클릭)보다 먼저 받도록 최우선
   Prec.highest(hoverController),

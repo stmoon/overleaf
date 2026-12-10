@@ -161,6 +161,17 @@ test('snapshot', async () => {
   assert.equal(head.json.commit, c2)
 })
 
+test('file: one text file at a commit', async () => {
+  const r = await s.request('GET', `${P}/file?ref=${c1}&path=main.md`)
+  assert.equal(r.status, 200)
+  assert.equal(r.json.commit, c1)
+  assert.equal(r.json.content, v1['main.md'])
+  const none = await s.request('GET', `${P}/file?ref=${c1}&path=nope.tex`)
+  assert.equal(none.status, 200)
+  assert.equal(none.json.content, null)
+  assert.equal((await s.request('GET', `${P}/file?ref=${c1}&path=../x`)).status, 400)
+})
+
 test('branches: create, list, commit to branch, checkout returns snapshot, delete', async () => {
   assert.equal((await s.request('POST', `${P}/branches`, { name: 'bad..name' })).status, 400)
   assert.equal((await s.request('POST', `${P}/branches`, { name: '-x' })).status, 400)

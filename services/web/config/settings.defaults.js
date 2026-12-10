@@ -1009,7 +1009,18 @@ module.exports = {
       ),
     ],
     sourceEditorVisualExtensions: [],
-    sourceEditorComponents: [],
+    // 코멘트 ↔ PDF 연결, Ctrl+Alt+M 코멘트 추가 (검토 패널 정보가 있는 편집기 안에 붙는다)
+    sourceEditorComponents: [
+      Path.resolve(
+        __dirname,
+        '../modules/paper-assistant/frontend/js/components/comment-bridge.tsx'
+      ),
+      // 마지막 커밋(또는 고른 커밋)과 달라진 곳을 편집기에 색으로
+      Path.resolve(
+        __dirname,
+        '../modules/paper-assistant/frontend/js/components/git-changes-bridge.tsx'
+      ),
+    ],
     pdfLogEntryHeaderActionComponents: [],
     pdfLogEntryComponents: [],
     pdfLogEntriesComponents: [],

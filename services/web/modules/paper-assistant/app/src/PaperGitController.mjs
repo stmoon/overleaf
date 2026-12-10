@@ -49,6 +49,21 @@ async function log(req, res, next) {
   }
 }
 
+/** 한 커밋의 파일 하나 (편집기에서 그 커밋과 달라진 곳을 색으로 보일 때) */
+async function file(req, res, next) {
+  try {
+    const { ref, path } = req.query
+    if (typeof path !== 'string' || !path) return res.status(400).json({ error: 'path 가 필요합니다.' })
+    res.json(
+      await PaperServiceClient.git('GET', projectPath(req, '/file'), {
+        query: { ref, path: path.replace(/^\//, '') },
+      })
+    )
+  } catch (err) {
+    sendServiceError(res, err, next)
+  }
+}
+
 async function diff(req, res, next) {
   try {
     const { from, to, path } = req.query
@@ -255,6 +270,7 @@ async function push(req, res, next) {
 }
 
 export default {
+  file,
   branches,
   log,
   diff,

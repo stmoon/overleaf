@@ -1,11 +1,12 @@
-// Git 패널: 변경 확인 → 커밋, 브랜치 생성·전환, 커밋 기록과 차이, latexdiff PDF, 원격 push
-import { useCallback, useEffect, useState } from 'react'
+// Git 패널: 커밋, 브랜치 생성·전환, 커밋 기록, 원격 push.
+// 바뀐 곳은 편집기에 색으로 보인다 (기본: 마지막 커밋 이후. 기록에서 커밋을 누르면 그 커밋 이후)
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import RailPanelHeader from '@/features/ide-react/components/rail/rail-panel-header'
 import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormSelect from '@/shared/components/ol/ol-form-select'
-import { Commit, DiffResult, errorMessage, gitApi } from '../util/api'
-import DiffView from './diff-view'
+import { Commit, errorMessage, gitApi } from '../util/api'
+import { gitBase, onGitBase, refreshGitBase, setGitBase, setGitColors } from '../util/git-base'
 
 type Branches = {
   current: string | null
@@ -41,60 +42,16 @@ function CommitRow({
   selected: boolean
   onSelect: () => void
 }) {
-  const [diff, setDiff] = useState<DiffResult | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!selected || diff) return
-    gitApi
-      .diff(commit.hash)
-      .then(setDiff)
-      .catch(err => setError(errorMessage(err)))
-  }, [selected, diff, commit.hash])
-
-  const parent = commit.parents[0]
   return (
     <li className={`paper-commit ${selected ? 'selected' : ''}`}>
-      <button type="button" className="paper-commit-summary" onClick={onSelect}>
-        <span className="paper-commit-message">
-          {commit.message.split('\n')[0]}
-        </span>
-        <span className="paper-commit-meta">
-          {commit.shortHash} · {commit.author.name} · {formatDate(commit.date)}
-        </span>
+      <button
+        type="button"
+        className="paper-commit-summary"
+        onClick={onSelect}
+        title={`${commit.shortHash} · ${commit.author.name} · ${formatDate(commit.date)}\n누르면 이 커밋 이후 바뀐 곳을 편집기에 색으로 보입니다`}
+      >
+        <span className="paper-commit-message">{commit.message.split('\n')[0]}</span>
       </button>
-      {selected && (
-        <div className="paper-commit-detail">
-          {parent && (
-            <div className="paper-actions">
-              <OLButton
-                variant="secondary"
-                size="sm"
-                href={gitApi.latexdiffUrl(parent, commit.hash)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                PDF 차이 보기 (latexdiff)
-              </OLButton>
-              <OLButton
-                variant="ghost"
-                size="sm"
-                href={gitApi.latexdiffUrl(parent, commit.hash, 'tex')}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                diff.tex
-              </OLButton>
-            </div>
-          )}
-          {error && <div className="paper-error">{error}</div>}
-          {diff ? (
-            <DiffView files={diff.files} />
-          ) : (
-            !error && <div className="paper-muted">불러오는 중…</div>
-          )}
-        </div>
-      )}
     </li>
   )
 }
@@ -102,8 +59,7 @@ function CommitRow({
 export default function PaperGitPanel() {
   const [branches, setBranches] = useState<Branches | null>(null)
   const [commits, setCommits] = useState<Commit[]>([])
-  const [selectedCommit, setSelectedCommit] = useState<string | null>(null)
-  const [preview, setPreview] = useState<DiffResult | null>(null)
+  const base = useSyncExternalStore(onGitBase, gitBase)
   const [message, setMessage] = useState('')
   const [newBranch, setNewBranch] = useState('')
   const [remoteUrl, setRemoteUrl] = useState('')
@@ -144,11 +100,6 @@ export default function PaperGitPanel() {
     }
   }
 
-  const loadPreview = () =>
-    run('preview', async () => {
-      setPreview(await gitApi.preview(branches?.current || undefined))
-    })
-
   const commit = () =>
     run('commit', async () => {
       const result = await gitApi.commit(
@@ -162,7 +113,8 @@ export default function PaperGitPanel() {
           `커밋했습니다: ${result.commit.slice(0, 7)} (${result.changed?.length ?? 0}개 파일)`
         )
         setMessage('')
-        setPreview(null)
+        // 새 커밋이 기준이 된다 (색이 지워진다)
+        setGitBase(null)
       }
       if (result.skipped?.length) {
         setError(
@@ -172,6 +124,7 @@ export default function PaperGitPanel() {
               .join(', ')
         )
       }
+      refreshGitBase()
       await refresh()
     })
 
@@ -203,7 +156,8 @@ export default function PaperGitPanel() {
           throw err
         }
       }
-      setPreview(null)
+      setGitBase(null)
+      refreshGitBase()
       await refresh()
     })
 
@@ -285,18 +239,24 @@ export default function PaperGitPanel() {
 
         <section className="paper-section">
           <div className="paper-section-label">커밋</div>
-          <OLButton
-            variant="secondary"
-            size="sm"
-            isLoading={busy === 'preview'}
-            loadingLabel="비교 중…"
-            onClick={loadPreview}
-          >
-            마지막 커밋과의 차이 보기
-          </OLButton>
-          {preview && (
-            <div className="paper-preview">
-              <DiffView files={preview.files} />
+          <label className="paper-muted" style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}>
+            <input
+              type="checkbox"
+              checked={base.enabled}
+              onChange={e => setGitColors(e.target.checked)}
+            />
+            바뀐 곳을 편집기에 색으로 보기
+            {base.enabled && (
+              <span>
+                ({base.ref ? `기준: ${base.label}` : '기준: 마지막 커밋'})
+              </span>
+            )}
+          </label>
+          {base.enabled && (
+            <div className="paper-muted" style={{ fontSize: 12 }}>
+              <span style={{ background: 'rgba(34,197,94,.25)', padding: '0 4px' }}>새로 넣음</span>{' '}
+              <span style={{ background: 'rgba(250,204,21,.3)', padding: '0 4px' }}>고침</span>{' '}
+              <span style={{ color: '#dc2626', textDecoration: 'line-through' }}>지움</span>
             </div>
           )}
           <OLFormControl
@@ -321,7 +281,9 @@ export default function PaperGitPanel() {
         </section>
 
         <section className="paper-section">
-          <div className="paper-section-label">기록</div>
+          <div className="paper-section-label">
+            기록 <span className="paper-muted" style={{ fontWeight: 400 }}>(누르면 그 커밋 이후 바뀐 곳을 색으로)</span>
+          </div>
           {commits.length === 0 ? (
             <div className="paper-muted">커밋 기록이 없습니다.</div>
           ) : (
@@ -330,12 +292,13 @@ export default function PaperGitPanel() {
                 <CommitRow
                   key={c.hash}
                   commit={c}
-                  selected={selectedCommit === c.hash}
-                  onSelect={() =>
-                    setSelectedCommit(value =>
-                      value === c.hash ? null : c.hash
-                    )
-                  }
+                  selected={base.ref === c.hash}
+                  onSelect={() => {
+                    // 다시 누르면 마지막 커밋 기준으로
+                    if (base.ref === c.hash) setGitBase(null)
+                    else setGitBase(c.hash, c.message.split('\n')[0].slice(0, 30))
+                    if (!base.enabled) setGitColors(true)
+                  }}
                 />
               ))}
             </ul>

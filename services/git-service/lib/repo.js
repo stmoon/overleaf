@@ -367,6 +367,25 @@ export class Repos {
     })
   }
 
+  /** 한 커밋의 파일 하나 (글). 그 커밋에 없으면 content: null */
+  async fileAt(id, ref, filePath) {
+    const r = ref || 'HEAD'
+    validateRefLike(r)
+    validateFilePath(filePath)
+    return this.lock(id, async () => {
+      const dir = await this.requireRepo(id)
+      const commit = await this.resolveCommit(dir, r)
+      if (!commit) throw new HttpError(404, `ref not found: ${r}`)
+      let content = null
+      try {
+        content = (await git(dir, ['cat-file', 'blob', `${commit}:${filePath}`])).toString('utf8')
+      } catch {
+        content = null
+      }
+      return { ref: r, commit, path: filePath, content }
+    })
+  }
+
   async diff(id, { from, to, path: filterPath, branch } = {}) {
     if (from) validateRefLike(from, 'from')
     if (to) validateRefLike(to, 'to')

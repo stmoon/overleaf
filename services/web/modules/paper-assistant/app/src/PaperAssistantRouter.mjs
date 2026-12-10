@@ -93,6 +93,7 @@ export default {
     webRouter.get(`${git}/branches`, login, read, PaperGitController.branches)
     webRouter.get(`${git}/log`, login, read, PaperGitController.log)
     webRouter.get(`${git}/diff`, login, read, PaperGitController.diff)
+    webRouter.get(`${git}/file`, login, read, PaperGitController.file)
     webRouter.post(`${git}/preview`, login, read, PaperGitController.preview)
     webRouter.post(
       `${git}/commit`,

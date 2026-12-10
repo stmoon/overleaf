@@ -91,6 +91,8 @@ function routes(repos, config) {
     }],
     ['DELETE', new RegExp(`^${P}/branches/(.+)$`), ({ id, params }) => repos.deleteBranch(id, params[1])],
     ['POST', new RegExp(`^${P}/checkout$`), ({ id, body }) => repos.checkout(id, body)],
+    ['GET', new RegExp(`^${P}/file$`), ({ id, query }) =>
+      repos.fileAt(id, query.get('ref') || undefined, query.get('path') || '')],
     ['GET', new RegExp(`^${P}/snapshot$`), ({ id, query }) => repos.snapshot(id, query.get('ref') || undefined)],
     ['GET', new RegExp(`^${P}/diff$`), ({ id, query }) =>
       repos.diff(id, {
