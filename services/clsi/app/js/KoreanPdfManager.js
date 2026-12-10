@@ -96,9 +96,10 @@ const HANGUL = /[가-힣]/
 // \paperfigure{그림.pdf}{..} 처럼 그림 파일을 받는 명령이 문장으로 잡힌 것 (그림은 번역하지 않는다)
 const IMAGE_ARG = /\{[\w./-]+\.(pdf|png|jpe?g|eps|svg)\}/i
 
-// 그림·표는 번역하지 않는다 (그림 안 글자, 표 칸, 캡션은 원문 그대로: 배치도 영문 PDF 와 같게)
+// 그림·표·알고리즘·코드는 번역하지 않는다 (그림 안 글자, 표 칸, 캡션, \STATE 줄은 원문 그대로:
+// 배치도 영문 PDF 와 같고, 줄마다 붙은 명령이 번역으로 지워져 컴파일이 깨지는 일이 없다)
 const FLOAT_RE =
-  /\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tikzpicture)\}[\s\S]*?\\end\{\1\}/g
+  /\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tikzpicture|algorithm\*?|algorithmic|algorithm2e|lstlisting|verbatim|minted|tabular\*?|tabularx|longtable)\}[\s\S]*?\\end\{\1\}/g
 
 function replaceSentences(text, translations, escape) {
   if (!escape) return replaceIn(text, translations, false)
@@ -115,6 +116,86 @@ function replaceSentences(text, translations, escape) {
   return { text: out + tail.text, count: count + tail.count }
 }
 
+// 원고 문장에서 번역문으로 옮겨 붙여야 하는 명령 (번역문에는 없다)
+const KEEP_LEAD = /^\s*\\(item|STATE|State|IF|ELSIF|FOR|WHILE)\b(\[[^\]]*\])?\s*/
+const LABEL_RE = /\\label\{[^}]*\}/g
+const CITE_MARK = /\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g
+const REF_RE = /\\(ref|eqref|autoref|cref|Cref|pageref|cite|citep|citet|citealp)\*?(\[[^\]]*\])*\{([^}]*)\}/g
+
+/** 문장 안 중괄호 깊이가 0 아래로 내려가는 첫 곳 (문장 뒤 명령 인자의 닫는 괄호, 예: 캡션의 "}{fig:4}") */
+function closeAt(text) {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '{') depth++
+    else if (ch === '}' && --depth < 0) return { at: i, depth }
+  }
+  return { at: -1, depth }
+}
+
+/**
+ * 번역문의 상호참조를 원고의 명령으로 되돌린다.
+ * 번역은 "식 (fm\_speed)", "알고리즘 3pass", "그림 threepass" 처럼 참조 이름만 글자로 남긴다.
+ * 그 이름을 원래 명령(\eqref{eq:fm_speed} 등)으로 바꿔 PDF 에서 번호가 나오게 한다.
+ */
+function restoreRefs(source, tr, keep) {
+  let out = tr
+  // 인용: 번역은 문장 안에서 [1], [1,2] 처럼 1부터 다시 센다 → 원고의 \cite 를 순서대로 다시 넣는다
+  const cites = [...source.matchAll(REF_RE)].filter(m => /^cite/.test(m[1])).map(m => m[0])
+  const marks = out.match(CITE_MARK) || []
+  if (cites.length && marks.length === cites.length) {
+    let i = 0
+    out = out.replace(CITE_MARK, () => keep(`~${cites[i++]}`))
+  }
+  for (const m of source.matchAll(REF_RE)) {
+    const cmd = m[0]
+    if (/^cite/.test(m[1])) continue
+    for (const key of m[3].split(',').map(k => k.trim()).filter(Boolean)) {
+      const short = key.replace(/^[A-Za-z]+:/, '')
+      if (short.length < 2) continue
+      const name = short
+        .split('')
+        .map(ch => (/[_&%#]/.test(ch) ? `\\\\?${ch}` : escapeRe(ch)))
+        .join('')
+      const one = m[3].includes(',') ? cmd.replace(m[3], key) : cmd
+      // eqref 는 괄호까지 스스로 넣으므로 번역의 괄호도 함께 바꾼다. 인용 [키] 도 마찬가지
+      const re = new RegExp(`[(\\[]?(?:${escapeRe(key)}|${name})[)\\]]?`)
+      if (re.test(out)) {
+        out = out.replace(re, () => keep(one))
+        break
+      }
+    }
+  }
+  return out
+}
+
+/** 원고 문장 match 를 번역 tr 로: 구조(앞 \item·\STATE, \label, 문장 뒤 닫는 괄호)는 그대로 둔다 */
+function replacementFor(match, tr, escape) {
+  if (!escape) return tr
+  let body = match
+  let tail = ''
+  const close = closeAt(match)
+  if (close.at >= 0) {
+    body = match.slice(0, close.at)
+    tail = match.slice(close.at)
+    if (closeAt(tail.slice(1)).depth < 0) return null // 뒤에도 짝이 안 맞는 괄호: 건드리지 않는다
+  } else if (close.depth !== 0) {
+    return null // 문장 안에서 열고 닫지 않은 괄호: 건드리지 않는다
+  }
+  const lead = body.match(KEEP_LEAD)?.[0] ?? ''
+  const labels = (body.match(LABEL_RE) || []).join('')
+  // 번역에 남은 참조 이름은 명령으로, 나머지 글은 LaTeX 특수문자 처리
+  const kept = []
+  const keep = s => `\u0001${kept.push(s) - 1}\u0001`
+  let text = restoreRefs(body, tr.replace(/\\([&%#_{}$])/g, (_, c) => (c === '$' ? '\\$' : c)), keep)
+  text = escapeTex(text).replace(/\u0001(\d+)\u0001/g, (_, i) => kept[Number(i)])
+  return `${lead}${text}${labels}${tail}`
+}
+
 function replaceIn(text, translations, escape) {
   let out = text
   let count = 0
@@ -125,10 +206,11 @@ function replaceIn(text, translations, escape) {
     // 설정 줄이 문장으로 잘못 잡혔거나, 번역에 한글이 없으면(그대로 옮긴 것) 바꾸지 않는다
     if (PREAMBLE.test(key) || IMAGE_ARG.test(key) || !HANGUL.test(tr)) continue
     const re = new RegExp(key.split(' ').map(escapeRe).join('\\s+'), 'g')
-    const replacement = escape ? escapeTex(tr) : tr
-    out = out.replace(re, () => {
+    out = out.replace(re, match => {
+      const r = replacementFor(match, tr, escape)
+      if (r == null) return match
       count++
-      return replacement
+      return r
     })
   }
   return { text: out, count }

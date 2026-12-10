@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLayoutContext } from '@/shared/context/layout-context'
 import { editorBridge } from '../util/editor-bridge'
+import { useActivePane } from '../util/active-pane'
+import { gotoParagraph, useParagraphNumbersToggle } from '../util/paragraph-numbers'
 import { onPrepChange, prepStatus, sentencePrep, translationOf } from '../util/prep-client'
 import { paragraphAt, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
@@ -153,6 +155,8 @@ export default function ReadingPanel() {
   useThemeToggle()
   useRailToggle()
   useFontSizeKeys()
+  useActivePane()
+  useParagraphNumbersToggle()
   useCompileBridge()
   const [open, setOpen] = useState(() => load(OPEN_KEY, true))
   const [height, setHeight] = useState(() => load(HEIGHT_KEY, 220))
@@ -415,7 +419,7 @@ export default function ReadingPanel() {
       >
         <b style={{ fontWeight: 600 }}>{outline ? '장절 구조' : '문단 해석'}</b>
         <span style={{ color: C.dim, fontSize: 12 }}>
-          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · 장절 제목 클릭하면 구조 요약 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕 · Ctrl+B 왼쪽 탭 · Ctrl+Alt+M 코멘트 · Ctrl(⌘)+＋/− 글자 크기
+          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · 장절 제목 클릭하면 구조 요약 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕 · Ctrl+B 왼쪽 탭 · Ctrl+Alt+M 코멘트 · Ctrl+Alt+P 문단 번호 · Alt+←/→ LaTeX·PDF 고르기 · Ctrl(⌘)+＋/− 초록 테두리 쪽 확대·축소
         </span>
         <span style={{ flex: 1 }} />
         {status && (
@@ -497,8 +501,8 @@ export default function ReadingPanel() {
                   return (
                     <div
                       key={`p${item.from}`}
-                      onClick={() => goTo(item.from, item.from)}
-                      title={item.text.slice(0, 300)}
+                      onClick={() => gotoParagraph(item.n, 'panel')}
+                      title={`P${item.n} — 누르면 편집기와 PDF 에서 이 문단으로\n\n${item.text.slice(0, 300)}`}
                       style={{
                         display: 'flex',
                         gap: 6,
@@ -510,6 +514,24 @@ export default function ReadingPanel() {
                       }}
                     >
                       <span style={{ color: C.accent }}>•</span>
+                      <a
+                        href={`#P${item.n}`}
+                        onClick={e => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          gotoParagraph(item.n, 'panel')
+                        }}
+                        style={{
+                          flex: 'none',
+                          minWidth: 30,
+                          color: C.accent,
+                          fontWeight: 600,
+                          fontSize: 12.5,
+                          textDecoration: 'underline',
+                        }}
+                      >
+                        P{item.n}
+                      </a>
                       <span>
                         {sum || (
                           <span style={{ color: C.dim, fontSize: 12.5 }}>
@@ -535,6 +557,22 @@ export default function ReadingPanel() {
           )}
           {!outline && !notFound && paragraph && (
             <p style={{ margin: '2px 0', color: C.tr, fontSize: 14.5, lineHeight: 1.8 }}>
+              {view && (() => {
+                const n = sourceParagraphs(view.state.doc).indexOf(paragraph) + 1
+                return n > 0 ? (
+                  <a
+                    href={`#P${n}`}
+                    title="편집기와 PDF 에서 이 문단으로"
+                    onClick={e => {
+                      e.preventDefault()
+                      gotoParagraph(n, 'panel')
+                    }}
+                    style={{ color: C.accent, fontWeight: 600, fontSize: 12.5, marginRight: 6 }}
+                  >
+                    P{n}
+                  </a>
+                ) : null
+              })()}
               {paragraph.sentences.map(s => {
                 const tr = sentencePrep(s.key)?.tr || liveTr.get(s.key)
                 const isCur = s.key === current

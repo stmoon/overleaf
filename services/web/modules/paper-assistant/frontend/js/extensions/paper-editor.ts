@@ -9,6 +9,7 @@ import { syncPrep, wordMeaning } from '../util/prep-client'
 import { paperVisual } from './paper-visual'
 import { sentenceLine } from './sentence-line'
 import { gitChanges } from './git-changes'
+import { paragraphNumbers } from './paragraph-numbers'
 import { hideTip, showTip, tipShown } from '../util/hover-tip'
 import { LETTER, paragraphAt } from '../util/prep-text'
 import { sourceParagraphs } from '../util/source-index'
@@ -211,6 +212,7 @@ export const extension = (options: { docName?: string }): Extension => [
   paperVisual,
   sentenceLine,
   gitChanges,
+  paragraphNumbers,
   bridgePlugin(options?.docName ?? null),
   // Overleaf 우클릭 메뉴(맥 Ctrl+클릭)보다 먼저 받도록 최우선
   Prec.highest(hoverController),

@@ -20,6 +20,13 @@ import {
   PdfPick,
   setPdfPicker,
 } from './comment-store'
+import {
+  gotoParagraph,
+  onParagraphNumbers,
+  PARA_GOTO_EVENT,
+  ParaGotoDetail,
+  paragraphNumbersShown,
+} from './paragraph-numbers'
 
 /** PDF 에서 누른 문장에 맞는 원고 문단을 패널에 알린다 */
 export const READ_EVENT = 'paper:read-source'
@@ -45,7 +52,16 @@ const STYLE = `
   border-radius: 2px; }
 .paper-comment-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .paper-comment-hl { position: absolute; background: rgba(250, 204, 21, .32); border-bottom: 2px solid #f59e0b;
-  border-radius: 2px; }`
+  border-radius: 2px; }
+.paper-pnum-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.paper-pnum-pdf { position: absolute; pointer-events: auto; cursor: pointer; user-select: none;
+  font: 600 9px/1.35 system-ui, sans-serif; padding: 0 3px; border-radius: 3px; white-space: nowrap;
+  color: #6d28d9; background: rgba(237, 233, 254, .92); box-shadow: 0 0 0 1px rgba(124, 58, 237, .35); }
+.paper-pnum-pdf:hover { background: #ddd6fe; }
+.paper-flash-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.paper-flash-hl { position: absolute; background: rgba(124, 58, 237, .22); border-radius: 2px;
+  animation: paper-flash 1.6s ease-out forwards; }
+@keyframes paper-flash { 0%, 60% { opacity: 1 } 100% { opacity: 0 } }`
 
 let styled = false
 function ensureStyle() {
@@ -92,11 +108,14 @@ export class PdfReader {
     window.addEventListener('keyup', this.onKeyUp, true)
     window.addEventListener('blur', hideTip)
     this.offComments = onComments(() => this.paintComments())
+    this.offNumbers = onParagraphNumbers(() => this.paintNumbers())
+    window.addEventListener(PARA_GOTO_EVENT, this.onParaGoto)
     setPdfPicker(kind => this.pick(kind))
     if (wrapper.viewer.pdfDocument) this.onPagesInit()
   }
 
   offComments: () => void
+  offNumbers: () => void
 
   destroy() {
     const c = this.wrapper.container
@@ -112,8 +131,12 @@ export class PdfReader {
     window.removeEventListener('keyup', this.onKeyUp, true)
     window.removeEventListener('blur', hideTip)
     this.offComments()
+    this.offNumbers()
+    window.removeEventListener(PARA_GOTO_EVENT, this.onParaGoto)
     setPdfPicker(null)
-    this.wrapper.container.querySelectorAll('.paper-comment-layer').forEach(el => el.remove())
+    this.wrapper.container
+      .querySelectorAll('.paper-comment-layer, .paper-pnum-layer, .paper-flash-layer')
+      .forEach(el => el.remove())
     this.close()
     hideTip()
   }
@@ -131,6 +154,8 @@ export class PdfReader {
       this.index = index
       this.commentCache.clear()
       this.paintComments()
+      this.paintNumbers()
+      if (this.pendingGoto) this.reveal(this.pendingGoto)
     } catch {
       // 글을 못 뽑은 PDF: 읽기 도움 없이 보기만 한다
     }
@@ -140,6 +165,8 @@ export class PdfReader {
     // 확대·축소나 스크롤로 글 레이어가 다시 그려지면 열린 문장도 다시 그린다
     if (this.open) this.paint()
     this.paintComments()
+    this.paintNumbers()
+    if (this.pendingGoto) this.reveal(this.pendingGoto)
   }
 
   // ---- 위치 계산 ----
@@ -316,6 +343,199 @@ export class PdfReader {
       if (rects.length) out.push({ page: view.div, rects: mergeLines(rects) })
     }
     return out
+  }
+
+  // ---- 문단 번호 (P1, P2, …) ----
+
+  spotCache: { index: PdfIndex; doc: unknown; spots: Map<number, { from: number; to: number }> } | null = null
+
+  /** 원고 문단 번호 → PDF 에서 그 문단 첫 문장의 위치 (첫 문장을 못 찾으면 둘째 문장) */
+  paragraphSpots() {
+    const index = this.index
+    const view = editorBridge.getView()
+    if (!index || !view) return null
+    const doc = view.state.doc
+    if (this.spotCache && this.spotCache.index === index && this.spotCache.doc === doc) return this.spotCache.spots
+    const pdfPairs = pairsCache(index.sentences)
+    const paras = sourceParagraphs(doc)
+    // 1) 문단마다 PDF 후보 문장 (첫 문장부터 세 번째까지, 후보가 나오는 첫 문장으로)
+    const picks = paras.map(p => {
+      for (let k = 0; k < Math.min(3, p.sentences.length); k++) {
+        const cands = pdfCandidates(index.sentences, p.sentences[k].key, pdfPairs)
+        if (cands.length) return { k, cands }
+      }
+      return null
+    })
+    // 2) 후보가 하나뿐인 문단은 기준점. 비슷한 후보가 여럿이면(같은 문장이 반복되는 글)
+    //    앞뒤 기준점 사이에 있는 것을 고른다 (문단은 PDF 에서도 원고 순서대로 나온다)
+    const anchor = picks.map(x => (x && x.cands.length === 1 ? x.cands[0].from : null))
+    const chosen = picks.map((x, i) => {
+      if (!x) return null
+      if (x.cands.length === 1) return x.cands[0]
+      let lo = -1
+      for (let j = i - 1; j >= 0; j--) if (anchor[j] != null) { lo = anchor[j]!; break }
+      let hi = Infinity
+      for (let j = i + 1; j < anchor.length; j++) if (anchor[j] != null) { hi = anchor[j]!; break }
+      return x.cands.find(c => c.from > lo && c.from < hi) ?? x.cands[0]
+    })
+    // 3) 문단 첫 단어를 PDF 글에서 직접 찾아 정확한 시작 위치로
+    //    (PDF 문장 나누기는 앞 문단 끝 문장·쪽 번호와 붙기도 해서, 맞춘 문장 시작이 곧 문단 시작은 아니다)
+    const spots = new Map<number, { from: number; to: number }>()
+    paras.forEach((p, i) => {
+      const x = picks[i]
+      const hit = chosen[i]
+      if (!x || !hit) return
+      const head = firstWordsRe(p.sentences[0].key)
+      let from = -1
+      if (head) {
+        // 첫 문장으로 맞췄으면 그 문장 안에서 처음, 뒤 문장으로 맞췄으면 그 앞쪽(최대 1500자)에서 마지막
+        const start = x.k === 0 ? hit.from : Math.max(0, hit.from - 1500)
+        const win = index.text.slice(start, x.k === 0 ? hit.to : hit.from)
+        head.lastIndex = 0
+        let m: RegExpExecArray | null
+        while ((m = head.exec(win))) {
+          from = start + m.index
+          if (x.k === 0) break
+          if (m[0].length === 0) head.lastIndex++
+        }
+      }
+      if (from < 0) {
+        const lead = index.text.slice(hit.from, hit.to).search(/[A-Za-z가-힣]/)
+        from = hit.from + Math.max(0, lead)
+      }
+      spots.set(i + 1, { from, to: Math.max(hit.to, from + 1) })
+    })
+    this.spotCache = { index, doc, spots }
+    return spots
+  }
+
+  /** 쪽의 글 단 경계: 두 단이면 왼쪽 단 왼끝·오른쪽 단 오른끝 (번호를 바깥 여백에 두려고) */
+  columnsOf(page: HTMLDivElement) {
+    const textLayer = page.querySelector('.textLayer')
+    if (!textLayer) return null
+    const cached = columnCache.get(textLayer)
+    const base = page.getBoundingClientRect()
+    if (cached && cached.width === Math.round(base.width)) return cached
+    const mid = base.width / 2
+    let left = Infinity
+    let right = -Infinity
+    let inLeft = 0
+    let inRight = 0
+    for (const span of spansOf(textLayer)) {
+      if (!span.textContent || span.textContent.trim().length < 2) continue
+      const r = span.getBoundingClientRect()
+      if (r.width < 1) continue
+      const l = r.left - base.left
+      const rr = r.right - base.left
+      left = Math.min(left, l)
+      right = Math.max(right, rr)
+      if (rr < mid) inLeft++
+      else if (l > mid) inRight++
+    }
+    if (!isFinite(left)) return null
+    const out = { width: Math.round(base.width), mid, left, right, twoColumn: inLeft > 20 && inRight > 20 }
+    columnCache.set(textLayer, out)
+    return out
+  }
+
+  /** 문단 첫 줄 높이의 바깥 여백에 작은 "P3" (왼쪽 단·한 단은 왼쪽 여백, 오른쪽 단은 오른쪽 여백) */
+  paintNumbers() {
+    const c = this.wrapper.container
+    c.querySelectorAll('.paper-pnum-layer').forEach(el => el.remove())
+    if (!paragraphNumbersShown()) return
+    const spots = this.paragraphSpots()
+    if (!spots) return
+    const layers = new Map<HTMLDivElement, HTMLDivElement>()
+    for (const [n, spot] of spots) {
+      const first = this.rectsOf(spot.from, spot.from + 1)[0]
+      const rect = first?.rects[0]
+      if (!rect) continue
+      let layer = layers.get(first.page)
+      if (!layer) {
+        layer = document.createElement('div')
+        layer.className = 'paper-pnum-layer'
+        first.page.append(layer)
+        layers.set(first.page, layer)
+      }
+      const h = rect.bottom - rect.top
+      const label = document.createElement('div')
+      label.className = 'paper-pnum-pdf'
+      label.textContent = `P${n}`
+      label.title = `문단 ${n} — 누르면 편집기에서 이 문단으로`
+      label.style.fontSize = `${Math.max(7, Math.min(13, h * 0.62))}px`
+      label.style.top = `${rect.top + h * 0.08}px`
+      const cols = this.columnsOf(first.page)
+      const gap = Math.max(3, h * 0.35)
+      if (cols && cols.twoColumn && rect.left > cols.mid - 2) {
+        // 오른쪽 단: 오른쪽 바깥 여백
+        label.style.left = `${cols.right + gap}px`
+      } else {
+        // 왼쪽 단·한 단: 왼쪽 바깥 여백 (오른끝을 글 왼끝 바로 앞에)
+        label.style.right = `calc(100% - ${Math.max((cols ? cols.left : rect.left) - gap, 2)}px)`
+      }
+      label.addEventListener('mousedown', e => e.stopPropagation())
+      label.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        this.flash(spot)
+        gotoParagraph(n, 'pdf')
+      })
+      layer.append(label)
+    }
+  }
+
+  pendingGoto: { from: number; to: number; tries: number } | null = null
+
+  onParaGoto = (e: Event) => {
+    const { n, origin } = (e as CustomEvent<ParaGotoDetail>).detail
+    if (origin === 'pdf') return
+    const spot = this.paragraphSpots()?.get(n)
+    if (spot) this.reveal({ ...spot, tries: 0 })
+  }
+
+  /** PDF 를 그 위치로 옮기고 잠깐 칠한다 (쪽이 아직 안 그려졌으면 그 쪽으로 간 뒤 다시) */
+  reveal(target: { from: number; to: number; tries: number }) {
+    this.pendingGoto = null
+    const index = this.index
+    if (!index) return
+    const c = this.wrapper.container
+    const first = this.rectsOf(target.from, target.to)[0]
+    if (first?.rects[0]) {
+      const base = first.page.getBoundingClientRect()
+      const box = c.getBoundingClientRect()
+      c.scrollTop += base.top + first.rects[0].top - box.top - box.height * 0.2
+      this.flash(target)
+      return
+    }
+    if (target.tries >= 3) return
+    let page = 0
+    for (let p = 0; p < index.pages.length; p++) {
+      if (index.pages[p].length && index.pages[p][0] <= target.from) page = p
+    }
+    const div = this.wrapper.viewer.getPageView(page)?.div
+    if (!div) return
+    const base = div.getBoundingClientRect()
+    const box = c.getBoundingClientRect()
+    c.scrollTop += base.top - box.top
+    // 그 쪽 글 레이어가 그려지면(textlayerrendered) 다시 맞춘다
+    this.pendingGoto = { ...target, tries: target.tries + 1 }
+  }
+
+  flash(range: { from: number; to: number }) {
+    const c = this.wrapper.container
+    c.querySelectorAll('.paper-flash-layer').forEach(el => el.remove())
+    for (const { page, rects } of this.rectsOf(range.from, range.to)) {
+      const layer = document.createElement('div')
+      layer.className = 'paper-flash-layer'
+      for (const r of rects) {
+        const hl = document.createElement('div')
+        hl.className = 'paper-flash-hl'
+        place(hl, r)
+        layer.append(hl)
+      }
+      page.append(layer)
+      window.setTimeout(() => layer.remove(), 1800)
+    }
   }
 
   // ---- 문장 클릭: 번역 / 어려운 단어 ----
@@ -548,23 +768,62 @@ function pairsOf(words: string[]) {
   return out
 }
 
+const columnCache = new WeakMap<
+  Element,
+  { width: number; mid: number; left: number; right: number; twoColumn: boolean }
+>()
+
+/** 문단 첫 단어 세 개를 PDF 글에서 찾는 정규식 (사이의 수식·기호·줄끝 하이픈은 건너뛴다) */
+function firstWordsRe(key: string) {
+  const words = wordsOf(key).filter(w => /^[a-z]/i.test(w)).slice(0, 3)
+  if (words.length < 2) return null
+  const esc = (w: string) =>
+    w
+      .split('')
+      .map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('(?:-\\s*\\n\\s*)?')
+  return new RegExp(`\\b${words.map(esc).join('\\b[\\s\\S]{1,40}?\\b')}\\b`, 'gi')
+}
+
+const pdfPairCache = new WeakMap<PdfSentence[], Set<string>[]>()
+function pairsCache(sentences: PdfSentence[]) {
+  let list = pdfPairCache.get(sentences)
+  if (!list) {
+    list = sentences.map(s => pairsOf(wordsOf(s.key)))
+    pdfPairCache.set(sentences, list)
+  }
+  return list
+}
+
 /** 원고 문장과 단어 짝이 가장 많이 겹치는 PDF 문장 */
-function bestPdfSentence(sentences: PdfSentence[], sourceKey: string) {
+function bestPdfSentence(sentences: PdfSentence[], sourceKey: string, pairs?: Set<string>[]) {
+  return pdfCandidates(sentences, sourceKey, pairs)[0] ?? null
+}
+
+/**
+ * 원고 문장과 맞는 PDF 문장 후보: 가장 잘 맞는 것과 거의 같은(80% 이상) 것들을 PDF 순서로.
+ * 하나면 확실하고, 여럿이면 같은 문장이 반복되는 글이다
+ */
+function pdfCandidates(sentences: PdfSentence[], sourceKey: string, pairs?: Set<string>[]) {
   const want = pairsOf(wordsOf(sourceKey))
-  if (!want.size) return null
-  let best: PdfSentence | null = null
+  if (!want.size) return []
+  const scored: { s: PdfSentence; score: number }[] = []
   let bestScore = 0
-  for (const s of sentences) {
-    const have = pairsOf(wordsOf(s.key))
+  for (let i = 0; i < sentences.length; i++) {
+    const s = sentences[i]
+    const have = pairs ? pairs[i] : pairsOf(wordsOf(s.key))
     let hit = 0
     for (const p of want) if (have.has(p)) hit++
+    if (hit < Math.min(2, want.size)) continue
     const score = hit / Math.max(want.size, have.size)
-    if (hit >= Math.min(2, want.size) && score > bestScore) {
-      best = s
-      bestScore = score
-    }
+    if (score < 0.3) continue
+    scored.push({ s, score })
+    bestScore = Math.max(bestScore, score)
   }
-  return bestScore >= 0.3 ? best : null
+  const near = scored.filter(x => x.score >= bestScore * 0.8)
+  // 가장 잘 맞는 것을 맨 앞에 (bestPdfSentence 가 쓴다), 나머지는 PDF 순서
+  near.sort((a, b) => (a.score === bestScore ? -1 : 0) - (b.score === bestScore ? -1 : 0) || a.s.from - b.s.from)
+  return near.map(x => x.s)
 }
 
 /** 코멘트가 달린 LaTeX 글에서 PDF 에 보이는 글만 (명령·수식·중괄호 빼기) */

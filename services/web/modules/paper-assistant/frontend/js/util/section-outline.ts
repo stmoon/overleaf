@@ -87,7 +87,7 @@ export function headingAt(doc: Text, pos: number): Heading | null {
 
 export type OutlineItem =
   | { kind: 'heading'; level: number; title: string; from: number }
-  | { kind: 'para'; from: number; to: number; text: string }
+  | { kind: 'para'; from: number; to: number; text: string; n: number } // n: 문단 번호 (P1, P2, …)
 
 /** 제목 아래(같거나 높은 단계 제목 전까지)의 하위 제목과 문단 */
 export function sectionOutline(doc: Text, head: Heading) {
@@ -105,7 +105,8 @@ export function sectionOutline(doc: Text, head: Heading) {
   }
   const items: OutlineItem[] = []
   const subs = all.filter(h => h.from > head.from && h.from < end)
-  const paras = sourceParagraphs(doc).filter(
+  const all2 = sourceParagraphs(doc)
+  const paras = all2.filter(
     (p: SourceParagraph) => p.from > head.to && p.from < end && p.sentences.length
   )
   let i = 0
@@ -118,6 +119,7 @@ export function sectionOutline(doc: Text, head: Heading) {
       kind: 'para',
       from: p.from,
       to: p.to,
+      n: all2.indexOf(p) + 1,
       text: normalizeSentence(p.sentences.map(s => s.key).join(' ')),
     })
   }

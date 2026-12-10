@@ -17,8 +17,8 @@ TARGET="${1:-all}"
 CE_IMAGE="${PAPER_CE_IMAGE:-paper/overleaf-ce:latest}"
 OVERLEAF_IMAGE="${PAPER_OVERLEAF_IMAGE:-paper/overleaf:latest}"
 BASE_IMAGE="${OVERLEAF_BASE_TAG:-sharelatex/sharelatex-base:latest}"
-# TeX 패키지 받을 미러 (기본 미러는 국내에서 매우 느리다. 미러가 하루쯤 뒤처지면 "older than the local installation" 으로 실패하니 다른 미러로). 다른 곳이면 TEXLIVE_MIRROR=... 로 바꾼다
-TEXLIVE_MIRROR="${TEXLIVE_MIRROR:-https://mirror.navercorp.com/CTAN/systems/texlive/tlnet}"
+# TeX 패키지 받을 미러 (기본 미러는 국내에서 매우 느리다. 미러가 하루쯤 뒤처지면 "older than the local installation" 으로 실패하니 다른 미러로. 네이버 미러는 2026-12 에 응답이 없어 카카오로 바꿈). 다른 곳이면 TEXLIVE_MIRROR=... 로 바꾼다
+TEXLIVE_MIRROR="${TEXLIVE_MIRROR:-https://mirror.kakao.com/CTAN/systems/texlive/tlnet}"
 
 build_ce() {
   if [ "${BUILD_BASE:-1}" = "1" ]; then

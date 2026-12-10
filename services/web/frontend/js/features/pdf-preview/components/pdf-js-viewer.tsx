@@ -396,18 +396,26 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
   const setZoom = useCallback(
     (zoom: any) => {
       switch (zoom) {
+        // paper-assistant: 확대·축소 단계를 "너비 맞춤" 기준 배율로 (100% 가 곧 너비 맞춤)
         case 'zoom-in':
-          if (pdfJsWrapper) {
-            setScale(
-              `${Math.min(pdfJsWrapper.viewer.currentScale * 1.25, 9.99)}`
-            )
-          }
-          break
-
         case 'zoom-out':
           if (pdfJsWrapper) {
+            const v = pdfJsWrapper.viewer
+            const prev = v.currentScaleValue
+            const now = v.currentScale
+            v.currentScaleValue = 'page-width'
+            const width = v.currentScale
+            v.currentScaleValue = prev
+            const steps = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4]
+            const cur = now / width
+            const next =
+              zoom === 'zoom-in'
+                ? (steps.find(f => f > cur * 1.02) ?? steps[steps.length - 1])
+                : ([...steps].reverse().find(f => f < cur / 1.02) ?? steps[0])
             setScale(
-              `${Math.max(pdfJsWrapper.viewer.currentScale / 1.25, 0.1)}`
+              next === 1
+                ? 'page-width'
+                : `${Math.min(Math.max(width * next, 0.1), 9.99)}`
             )
           }
           break
