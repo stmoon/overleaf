@@ -946,6 +946,8 @@ const fitField = StateField.define<{ fit: number; zoom: number }>({
 
 const fitTheme = EditorView.baseTheme({
   '.paper-block': { zoom: 'var(--paper-zoom, 1)' },
+  // 어두운 편집기에서는 PDF 어두운 모드처럼 뒤집어 보인다 (흰 종이 상자가 눈부시지 않게)
+  '&dark .paper-block': { filter: 'invert(95%) hue-rotate(180deg) brightness(90%) contrast(90%)' },
 })
 
 let base95: number | null = null
