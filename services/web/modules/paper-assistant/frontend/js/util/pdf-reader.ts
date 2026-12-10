@@ -10,6 +10,7 @@ import { setSelectedSentence } from './selected-sentence'
 import { buildPdfIndex, PdfDoc, PdfIndex, PdfSentence, sentenceAt } from './pdf-text'
 import { LETTER, SourceParagraph, SourceSentence } from './prep-text'
 import { matchSource, sourceParagraphs } from './source-index'
+import { headingForPdfText, SECTION_EVENT, SectionEventDetail } from './section-outline'
 
 /** PDF 에서 누른 문장에 맞는 원고 문단을 패널에 알린다 */
 export const READ_EVENT = 'paper:read-source'
@@ -221,6 +222,8 @@ export class PdfReader {
 
   /** 누른 곳의 PDF 문장을 칠하고, 맞는 원고 문단을 패널에 알린다 */
   select(global: number) {
+    // 장절 제목을 누르면 아래 패널에 그 장절 구조(문단별 요약)를 보인다
+    if (this.index && this.selectHeading(global)) return
     const sentence = this.index ? sentenceAt(this.index, global) : null
     // 같은 문장을 다시 누르면 닫는다
     if (sentence && this.open && sentence.from === this.open.from) {
@@ -237,6 +240,22 @@ export class PdfReader {
         detail: { paragraph: match?.paragraph ?? null, sentence: match?.sentence ?? null },
       })
     )
+  }
+
+  /** 누른 줄이 원고의 장절 제목이면 장절 구조 보기를 알린다 */
+  selectHeading(global: number) {
+    const view = editorBridge.getView()
+    if (!view || !this.index) return false
+    const text = this.index.text
+    const a = text.lastIndexOf('\n', global - 1) + 1
+    const b = text.indexOf('\n', global)
+    const line = text.slice(a, b < 0 ? text.length : b)
+    if (line.length > 160) return false
+    const head = headingForPdfText(view.state.doc, line)
+    if (!head) return false
+    if (this.open) this.close()
+    window.dispatchEvent(new CustomEvent<SectionEventDetail>(SECTION_EVENT, { detail: { pos: head.from } }))
+    return true
   }
 
   /** PDF 의 위치에 맞는 원고 문장 (누른 곳 앞뒤 단어로 찾는다) */

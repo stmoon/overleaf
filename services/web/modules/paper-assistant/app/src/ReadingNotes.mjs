@@ -18,9 +18,13 @@
 
 export const READING_PATH = '/reading.md'
 export const MARKER = '<!-- paper-reading'
+// 번역 방식이 바뀌면 올린다 (ai-gateway lib/prep.js TR_VERSION 과 같게).
+// 머리말의 "번역 vN" 이 이보다 낮은 파일의 문장 번역은 버리고 새 방식으로 다시 만든다 (단어 뜻은 둔다)
+export const TR_VERSION = 2
+const VERSION_RE = /번역 v(\d+)/
 
 const HEADER = [
-  `${MARKER}: Overleaf 가 원고에서 자동으로 만든 해석입니다.`,
+  `${MARKER}: Overleaf 가 원고에서 자동으로 만든 해석입니다 (번역 v${TR_VERSION}).`,
   '  원고 문장(>)마다 한국어 번역과 어려운 단어 뜻을 두고, 원고가 바뀌면 바뀐 문장만 다시 만듭니다.',
   '  번역과 뜻은 직접 고쳐도 되고 고친 것을 그대로 씁니다. 원고에서 사라진 문장은 지워집니다. -->',
 ]
@@ -48,6 +52,7 @@ export function parseReading(text) {
     tr = []
   }
   let inComment = false
+  const version = Number(String(text || '').slice(0, 400).match(VERSION_RE)?.[1] || 1)
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.trimEnd()
     if (inComment) {
@@ -85,6 +90,8 @@ export function parseReading(text) {
     }
   }
   close()
+  // 예전 번역 방식의 파일: 문장 번역은 버린다 (다시 준비되면 새 머리말로 다시 쓴다)
+  if (text && version < TR_VERSION) return { sentences: {}, words }
   return { sentences, words }
 }
 

@@ -21,6 +21,18 @@ import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-
 import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
 import { useEditorOpenDocContext } from '@/features/ide-react/context/editor-open-doc-context'
 import { useThemeToggle } from '../util/theme-toggle'
+import {
+  cachedSummary,
+  headingAt,
+  OutlineItem,
+  SECTION_EVENT,
+  SectionEventDetail,
+  sectionOutline,
+  summarizeParagraphs,
+} from '../util/section-outline'
+import { errorMessage } from '../util/api'
+import { useRailToggle } from '../util/rail-toggle'
+import { useFontSizeKeys } from '../util/font-size-keys'
 
 const HEIGHT_KEY = 'paper-read-panel-height'
 const OPEN_KEY = 'paper-read-panel-open'
@@ -139,6 +151,8 @@ function useFullscreenToggle() {
 export default function ReadingPanel() {
   useFullscreenToggle()
   useThemeToggle()
+  useRailToggle()
+  useFontSizeKeys()
   useCompileBridge()
   const [open, setOpen] = useState(() => load(OPEN_KEY, true))
   const [height, setHeight] = useState(() => load(HEIGHT_KEY, 220))
@@ -151,6 +165,50 @@ export default function ReadingPanel() {
   const [selected, setSelected] = useState<string | null>(selectedSentence)
   const [selectedTr, setSelectedTr] = useState('')
   useEffect(() => onSelectedSentence(setSelected), [])
+
+  // 장절 구조: 제목을 누르면 그 장절의 하위 제목과 문단별 한 줄 요약
+  const [outline, setOutline] = useState<{
+    title: string
+    from: number
+    items: OutlineItem[]
+    sums: string[]
+    loading: boolean
+    error?: string
+  } | null>(null)
+  const outlineReq = useRef(0)
+  useEffect(() => {
+    const onSection = (e: Event) => {
+      const view = editorBridge.getView()
+      if (!view) return
+      const head = headingAt(view.state.doc, (e as CustomEvent<SectionEventDetail>).detail.pos)
+      if (!head) return
+      setSelectedSentence(null)
+      const items = sectionOutline(view.state.doc, head)
+      const paras = items.filter((x): x is Extract<OutlineItem, { kind: 'para' }> => x.kind === 'para')
+      const sums = paras.map(p => cachedSummary(p.text) ?? '')
+      const need = sums.some(x => !x)
+      const req = ++outlineReq.current
+      setOutline({ title: head.title, from: head.from, items, sums, loading: need })
+      if (!need) return
+      summarizeParagraphs(head.title, paras.map(p => p.text))
+        .then(all => {
+          if (req === outlineReq.current) setOutline(o => o && { ...o, sums: all, loading: false })
+        })
+        .catch(err => {
+          if (req === outlineReq.current)
+            setOutline(o => o && { ...o, loading: false, error: errorMessage(err) })
+        })
+    }
+    window.addEventListener(SECTION_EVENT, onSection)
+    return () => window.removeEventListener(SECTION_EVENT, onSection)
+  }, [])
+  // 문장을 고르면(편집기·PDF) 장절 구조 대신 문단 해석으로
+  useEffect(() => {
+    if (selected) {
+      outlineReq.current++
+      setOutline(null)
+    }
+  }, [selected])
   useEffect(() => {
     if (!selected) return setSelectedTr('')
     const ready = sentencePrep(selected)?.tr
@@ -217,7 +275,9 @@ export default function ReadingPanel() {
         return
       }
       setNotFound(false)
-      setOpen(true)
+      outlineReq.current++
+      setOutline(null)
+      // 접어 둔 패널은 문장을 눌러도 접힌 채로 둔다 (펴기를 눌러야 열린다)
       setPos(sentence.from)
       setCurrent(sentence.key)
       // 편집기도 그 문장으로 (포커스는 옮기지 않는다)
@@ -314,7 +374,7 @@ export default function ReadingPanel() {
           style={{ height: 5, marginTop: -3, cursor: 'row-resize', flex: 'none' }}
         />
       )}
-      {selected && (
+      {open && selected && (
         <div
           className="paper-read-sentence"
           style={{
@@ -352,9 +412,9 @@ export default function ReadingPanel() {
           flex: 'none',
         }}
       >
-        <b style={{ fontWeight: 600 }}>문단 해석</b>
+        <b style={{ fontWeight: 600 }}>{outline ? '장절 구조' : '문단 해석'}</b>
         <span style={{ color: C.dim, fontSize: 12 }}>
-          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕
+          문장 클릭(편집기·PDF) 하면 위에 문장 해석 · 장절 제목 클릭하면 구조 요약 · Ctrl(⌘)+마우스 단어 뜻 · Ctrl(⌘)+Shift+Enter 전체 화면 · Ctrl+Alt+L 검정·흰 바탕 · Ctrl+B 왼쪽 탭 · Ctrl(⌘)+＋/− 글자 크기
         </span>
         <span style={{ flex: 1 }} />
         {status && (
@@ -373,17 +433,106 @@ export default function ReadingPanel() {
       </div>
       {open && (
         <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '6px 12px' }}>
-          {notFound && (
+          {outline && (
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 0 6px' }}>
+                <b
+                  style={{ fontSize: 15, cursor: 'pointer' }}
+                  title="편집기에서 이 제목으로"
+                  onClick={() => goTo(outline.from, outline.from)}
+                >
+                  {outline.title}
+                </b>
+                {outline.loading && <span style={{ color: C.accent, fontSize: 12 }}>요약 만드는 중…</span>}
+                {outline.error && <span style={{ color: '#d9534f', fontSize: 12 }}>요약 실패: {outline.error}</span>}
+                <span style={{ flex: 1 }} />
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm"
+                  title="닫고 문단 해석으로"
+                  style={{ padding: '0 4px', color: C.dim, textDecoration: 'none' }}
+                  onClick={() => {
+                    outlineReq.current++
+                    setOutline(null)
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              {(() => {
+                let n = -1
+                const base = Math.min(
+                  ...outline.items.filter(x => x.kind === 'heading').map(x => (x as { level: number }).level),
+                  99
+                )
+                if (!outline.items.length)
+                  return <div style={{ color: C.dim }}>이 장절에는 본문 문단이 없습니다.</div>
+                return outline.items.map(item => {
+                  if (item.kind === 'heading') {
+                    return (
+                      <div
+                        key={`h${item.from}`}
+                        onClick={() => goTo(item.from, item.from)}
+                        title="편집기에서 이 제목으로"
+                        style={{
+                          margin: '8px 0 2px',
+                          paddingLeft: (item.level - base) * 16,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {item.title}
+                      </div>
+                    )
+                  }
+                  n++
+                  const sum = outline.sums[n]
+                  const depth = (() => {
+                    const prev = [...outline.items.slice(0, outline.items.indexOf(item))]
+                      .reverse()
+                      .find(x => x.kind === 'heading') as { level: number } | undefined
+                    return prev ? prev.level - base + 1 : 0
+                  })()
+                  return (
+                    <div
+                      key={`p${item.from}`}
+                      onClick={() => goTo(item.from, item.from)}
+                      title={item.text.slice(0, 300)}
+                      style={{
+                        display: 'flex',
+                        gap: 6,
+                        paddingLeft: depth * 16,
+                        lineHeight: 1.7,
+                        fontSize: 14,
+                        color: C.tr,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ color: C.accent }}>•</span>
+                      <span>
+                        {sum || (
+                          <span style={{ color: C.dim, fontSize: 12.5 }}>
+                            {outline.loading ? '…' : item.text.slice(0, 80) + '…'}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  )
+                })
+              })()}
+            </div>
+          )}
+          {!outline && notFound && (
             <div style={{ color: C.dim }}>
               PDF 에서 누른 문장을 편집기에 열린 파일에서 찾지 못했습니다. 그 문장이 든 파일을 열어 주세요.
             </div>
           )}
-          {!notFound && !paragraph && (
+          {!outline && !notFound && !paragraph && (
             <div style={{ color: C.dim }}>
               본문 문단에 커서를 두거나 PDF 에서 문장을 누르면, 그 문단의 한국어 해석이 여기 나옵니다.
             </div>
           )}
-          {!notFound && paragraph && (
+          {!outline && !notFound && paragraph && (
             <p style={{ margin: '2px 0', color: C.tr, fontSize: 14.5, lineHeight: 1.8 }}>
               {paragraph.sentences.map(s => {
                 const tr = sentencePrep(s.key)?.tr || liveTr.get(s.key)

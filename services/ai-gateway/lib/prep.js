@@ -20,11 +20,32 @@ const MAX_SENTENCE_CHARS = 1000
 const JSON_ONLY =
   '\nReply with the JSON object only: no code fences, no text before or after it.'
 
+// 번역 방식이 바뀌면 올린다: 예전 방식의 번역은 버리고 다시 만든다 (web ReadingNotes.mjs TR_VERSION 과 같게)
+export const TR_VERSION = 2
+
+// 번역 문체: 직역이 아니라 한국 연구자가 한 번 읽고 알아듣는 글
+export const KO_STYLE =
+  'Write Korean that a Korean graduate student understands on the first read, the way a skilled Korean ' +
+  'researcher would say it in a Korean paper. Do not translate word for word:\n' +
+  '  * Reorder freely to follow natural Korean word order; split long English noun chains; turn English ' +
+  'nominalizations and passives into plain active verbs (e.g. "the evaluation of X is performed" -> "X 를 평가한다").\n' +
+  '  * Avoid translationese: "~에 의해", "~를 통해 다룬다", "~하는 것이 가능하다", "~에 있어서", "그것", ' +
+  'long chains of "~의", needless passive voice.\n' +
+  '  * Use the plain written style (~한다, ~이다) consistently.\n' +
+  '  * For technical terms use the Korean term Korean papers actually use; when there is no settled Korean ' +
+  'term, keep the English word (e.g. MINCO, fast marching). Never invent odd literal Korean coinages.\n' +
+  '  * Keep every piece of meaning; add nothing that is not in the sentence.\n' +
+  '  Example. English: "Terrain-relative altitude is addressed through clearance requirements and a ' +
+  'path-dependent soft altitude band." Bad (literal): "지형 상대 고도는 이격 요건과 경로 의존적인 소프트 고도 ' +
+  '대역을 통해 다룬다." Good: "지형으로부터의 고도는 최소 이격 거리 조건과, 경로에 따라 달라지는 소프트 고도 ' +
+  '범위로 관리한다."'
+
 export const SENT_SYSTEM =
   'You help a Korean graduate student read an English academic paper (its Markdown or LaTeX source). ' +
   'Sentences are given with their IDs in brackets like [s3], in reading order. For every sentence ID return:\n' +
-  '- translation: a natural Korean translation of that one sentence, using the others only for context. ' +
-  'Keep technical terms in English where Korean readers would. Keep math as LaTeX between $ signs; ' +
+  '- translation: a Korean translation of that one sentence, using the others only for context. ' +
+  KO_STYLE +
+  '\n  Keep math as LaTeX between $ signs; ' +
   'turn citation keys and cross-references into short readable forms (e.g. [1], 그림 1).\n' +
   '- glosses: the words or short phrases in that sentence a Korean graduate student may not know ' +
   '(technical terms, uncommon words, idioms), at most 8. word is copied exactly as written in the ' +
@@ -142,7 +163,16 @@ export function validateSentences(raw, ids) {
 }
 
 function emptyData() {
-  return { context: '', words: {}, sentences: {}, status: 'idle', done: 0, total: 0, error: null }
+  return {
+    context: '',
+    words: {},
+    sentences: {},
+    status: 'idle',
+    done: 0,
+    total: 0,
+    error: null,
+    trVersion: TR_VERSION,
+  }
 }
 
 export function createPrepStore(dir) {
@@ -151,6 +181,11 @@ export function createPrepStore(dir) {
     async read(id) {
       try {
         const data = { ...emptyData(), ...JSON.parse(await fs.readFile(file(id), 'utf8')) }
+        // 예전 번역 방식의 결과는 버린다 (다음에 열 때 새 방식으로 다시 준비한다)
+        if (data.trVersion !== TR_VERSION) {
+          data.sentences = {}
+          data.trVersion = TR_VERSION
+        }
         // 예전 모양(번역 없이 [[단어, 뜻]])은 버린다: 다음에 열 때 번역과 함께 다시 준비한다
         for (const [k, v] of Object.entries(data.sentences)) if (Array.isArray(v)) delete data.sentences[k]
         delete data.pdf

@@ -7,7 +7,7 @@
 //  - algorithm       → 번호 매긴 줄, if/for/while 들여쓰기, 굵은 키워드
 // 그린 것을 누르면 커서가 들어가 LaTeX 원문을 고칠 수 있다.
 // Overleaf 본체의 visual/paper-visual-hooks.ts 에 함수를 넣어 연결한다.
-import { EditorState, Extension, Prec, StateField, Text } from '@codemirror/state'
+import { EditorState, Extension, Prec, StateEffect, StateField, Text } from '@codemirror/state'
 import { Decoration, DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { isVisualState, toggleVisualEffect } from '@/features/source-editor/extensions/visual/visual'
 import { paperVisualHooks } from '@/features/source-editor/extensions/visual/paper-visual-hooks'
@@ -920,4 +920,97 @@ const layoutField = StateField.define<DecorationSet>({
   provide: f => Prec.highest(EditorView.decorations.from(f)),
 })
 
-export const paperVisual: Extension = [refresher, layoutField]
+
+// ---- 넓은 화면(전체 화면, 왼쪽 탭 닫음)에서 Visual 을 폭에 맞게 키운다 ----
+//  Overleaf Visual 은 한 줄 최대 95글자라 화면이 넓으면 가운데 좁은 띠로만 보인다.
+//  기본 글자(12px)로 95글자 폭이 본문 폭(양옆 8% 여백)보다 좁으면, 그 비율만큼 글자와 그림·표·알고리즘을 키운다.
+//  사용자 글자 크기(Ctrl +/−)는 그 위에 곱해진다. 나란히 보기처럼 좁을 때는 1배 그대로다.
+const BASE_FONT = 12
+const MAX_FIT = 2.4
+const fitEffect = StateEffect.define<{ fit: number; zoom: number }>()
+const fitField = StateField.define<{ fit: number; zoom: number }>({
+  create: () => ({ fit: 1, zoom: 1 }),
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(fitEffect)) return e.value
+    return value
+  },
+  provide: f =>
+    EditorView.editorAttributes.compute([f], (state): Record<string, string> => {
+      const { fit, zoom } = state.field(f)
+      if (fit === 1 && zoom === 1) return {}
+      return {
+        style: `--visual-font-size: calc(var(--font-size) * ${(1.15 * fit).toFixed(3)}); --paper-zoom: ${zoom.toFixed(3)}`,
+      }
+    }),
+})
+
+const fitTheme = EditorView.baseTheme({
+  '.paper-block': { zoom: 'var(--paper-zoom, 1)' },
+})
+
+let base95: number | null = null
+function measureBase95(view: EditorView) {
+  if (base95) return base95
+  const span = document.createElement('span')
+  span.style.cssText =
+    `position:absolute;visibility:hidden;white-space:pre;font-family:var(--visual-font-family);font-size:${BASE_FONT * 1.15}px`
+  span.textContent = '0'.repeat(95)
+  view.dom.append(span)
+  const w = span.getBoundingClientRect().width
+  span.remove()
+  if (w > 0 && document.fonts?.status !== 'loading') base95 = w
+  return w
+}
+
+const fitter = ViewPlugin.fromClass(
+  class {
+    ro: ResizeObserver
+    frame = 0
+    constructor(readonly view: EditorView) {
+      this.ro = new ResizeObserver(() => this.schedule())
+      this.ro.observe(view.scrollDOM)
+      document.fonts?.ready.then(() => {
+        base95 = null
+        this.schedule()
+      })
+      this.schedule()
+    }
+
+    // Visual 켜고 끌 때, 글자 크기 설정이 바뀔 때 (실제로 바뀐 때만 dispatch 한다)
+    update() {
+      this.schedule()
+    }
+
+    schedule() {
+      if (this.frame) return
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0
+        this.apply()
+      })
+    }
+
+    apply() {
+      const view = this.view
+      let fit = 1
+      let zoom = 1
+      if (isVisualState(view.state)) {
+        const width = view.contentDOM.getBoundingClientRect().width
+        const b = measureBase95(view)
+        if (width > 0 && b > 0) fit = Math.min(MAX_FIT, Math.max(1, (width * 0.84) / b))
+        fit = Math.round(fit * 50) / 50
+        const fontSize = parseFloat(getComputedStyle(view.dom).getPropertyValue('--font-size')) || BASE_FONT
+        zoom = Math.round(fit * (fontSize / BASE_FONT) * 100) / 100
+      }
+      const cur = view.state.field(fitField)
+      if (cur.fit === fit && cur.zoom === zoom) return
+      view.dispatch({ effects: fitEffect.of({ fit, zoom }) })
+    }
+
+    destroy() {
+      this.ro.disconnect()
+      if (this.frame) cancelAnimationFrame(this.frame)
+    }
+  }
+)
+
+export const paperVisual: Extension = [refresher, layoutField, fitField, fitTheme, fitter]

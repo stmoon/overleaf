@@ -2,6 +2,8 @@
 // Each builder returns { system, messages } in a provider-neutral shape
 // (messages: [{ role: 'user'|'assistant', content: string }]).
 
+import { KO_STYLE } from './prep.js'
+
 const BASE_SYSTEM =
   'You are a writing assistant embedded in a collaborative editor used by a ' +
   'university research lab. The users are Korean researchers who write ' +
@@ -67,9 +69,10 @@ export function buildMeaningPrompt({ word, sentence }) {
 export function buildTranslatePrompt({ sentence }) {
   const system =
     BASE_SYSTEM +
-    '\n\nTranslate the given sentence from an English academic paper into natural Korean. The ' +
-    'sentence was extracted from a PDF, so math may appear as broken plain text; write it the way it ' +
-    'appears. Keep technical terms in English where Korean readers would. Output the translation only.'
+    '\n\nTranslate the given sentence from an English academic paper into Korean. ' +
+    KO_STYLE +
+    '\nThe sentence may come from a PDF or LaTeX source, so math may appear as broken plain text or ' +
+    'LaTeX; keep it as it appears. Output the translation only.'
   return { system, messages: [{ role: 'user', content: `<sentence>\n${sentence}\n</sentence>` }] }
 }
 

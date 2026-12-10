@@ -30,6 +30,10 @@ const ABBREVIATIONS = new Set([
   'prof',
 ])
 
+// 뒤에 번호(I, A, B …)가 오는 말
+const NUMBERED =
+  /^(tables?|figs?|figures?|sections?|secs?|appendix|appendices|algorithms?|eqs?|equations?|theorems?|lemmas?|cases?|parts?|chapters?|stages?|phases?|steps?|types?|class|classes|levels?|groups?|scenarios?|modes?|problems?|assumptions?|definitions?)$/i
+
 export function normalizeSentence(s: string) {
   return s.replace(/\s+/g, ' ').trim()
 }
@@ -51,7 +55,13 @@ export function splitSentences(text: string): Span[] {
     const before = text.slice(start, m.index).match(/([A-Za-z.]+)$/)
     if (m[0].startsWith('.') && before) {
       const token = before[1].toLowerCase().replace(/\.$/, '')
-      if (ABBREVIATIONS.has(token) || /^[a-z]$/i.test(token)) continue
+      if (ABBREVIATIONS.has(token)) continue
+      // 한 글자는 이름 첫 글자(J. Smith)로 보아 나누지 않는다.
+      // 다만 "Table I." "Fig. A." "Section B." 처럼 번호로 쓰인 글자 뒤는 문장 끝이다
+      if (/^[a-z]$/i.test(token)) {
+        const prev = text.slice(start, m.index - before[1].length).match(/([A-Za-z]+)[\s~]*$/)
+        if (!(prev && NUMBERED.test(prev[1]))) continue
+      }
     }
     // 다음 글자가 소문자면 문장이 이어지는 것으로 본다
     const next = text.slice(end).match(/^\s*(\S)/)

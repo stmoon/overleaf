@@ -5,6 +5,7 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin } from '@codemirror/v
 import { paragraphAt, SourceSentence } from '../util/prep-text'
 import { sourceParagraphs } from '../util/source-index'
 import { setSelectedSentence } from '../util/selected-sentence'
+import { headingAt, SECTION_EVENT, SectionEventDetail } from '../util/section-outline'
 
 const showEffect = StateEffect.define<SourceSentence | null>()
 
@@ -48,6 +49,13 @@ const clicks = EditorView.domEventHandlers({
       if (!view.state.selection.main.empty) return
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
       if (pos == null) return
+      // 장절 제목을 누르면 아래 패널에 그 장절 구조(문단별 요약)
+      const head = headingAt(view.state.doc, pos)
+      if (head) {
+        if (view.state.field(shown).sentence) view.dispatch({ effects: showEffect.of(null) })
+        window.dispatchEvent(new CustomEvent<SectionEventDetail>(SECTION_EVENT, { detail: { pos: head.from } }))
+        return
+      }
       const p = paragraphAt(sourceParagraphs(view.state.doc), pos)
       const s = p?.sentences.find(x => pos >= x.from && pos <= x.to) || null
       const cur = view.state.field(shown).sentence
