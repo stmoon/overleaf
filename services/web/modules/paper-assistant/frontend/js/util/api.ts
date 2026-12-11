@@ -160,6 +160,7 @@ export const aiApi = {
     sentence?: string
     brief?: boolean
     kind?: 'translate'
+    context?: string
   }) => postJSON<AiResult>(`${base('ai')}/define`, { body }),
   prep: () => getJSON<PrepData>(`${base('ai')}/prep`),
   startPrep: (body: {
@@ -167,6 +168,7 @@ export const aiApi = {
     context: string
     words: string[]
     sentences: string[]
+    paragraphs?: string[][]
   }) =>
     postJSON<{ status: string; queued: number }>(`${base('ai')}/prep`, {
       body,

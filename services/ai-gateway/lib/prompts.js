@@ -2,7 +2,7 @@
 // Each builder returns { system, messages } in a provider-neutral shape
 // (messages: [{ role: 'user'|'assistant', content: string }]).
 
-import { KO_STYLE } from './prep.js'
+import { KO_MARKUP, KO_STYLE } from './prep.js'
 
 const BASE_SYSTEM =
   'You are a writing assistant embedded in a collaborative editor used by a ' +
@@ -65,15 +65,26 @@ export function buildMeaningPrompt({ word, sentence }) {
   return { system, messages: [{ role: 'user', content: user }] }
 }
 
-// 문장 번역 (PaperReviewer 의 kind "translate"): 미리 준비한 번역이 없는 PDF 문장을 누를 때
-export function buildTranslatePrompt({ sentence }) {
+// 문장 번역 (PaperReviewer 의 kind "translate"): 미리 준비한 번역이 없는 문장을 누를 때.
+// context(선택): 그 문장이 든 문단과 앞 문단 — 대명사·생략을 풀고 용어를 맞추는 데만 쓴다
+export function buildTranslatePrompt({ sentence, context }) {
   const system =
     BASE_SYSTEM +
     '\n\nTranslate the given sentence from an English academic paper into Korean. ' +
+    (context
+      ? 'The surrounding paragraph is given for context only: read it to resolve pronouns, omitted ' +
+        'subjects and the logical link to the previous sentences, but translate only the given sentence. '
+      : '') +
+    'The translation may be several short Korean sentences.\n' +
     KO_STYLE +
-    '\nThe sentence may come from a PDF or LaTeX source, so math may appear as broken plain text or ' +
-    'LaTeX; keep it as it appears. Output the translation only.'
-  return { system, messages: [{ role: 'user', content: `<sentence>\n${sentence}\n</sentence>` }] }
+    '\n' +
+    KO_MARKUP +
+    '\nThe sentence may come from a PDF instead of LaTeX source, so math may appear as broken plain text; ' +
+    'keep such math as it appears. Output the translation only.'
+  let user = ''
+  if (context) user += `<surrounding_text>\n${context}\n</surrounding_text>\n\n`
+  user += `<sentence>\n${sentence}\n</sentence>`
+  return { system, messages: [{ role: 'user', content: user }] }
 }
 
 export function buildDefinePrompt({ word, sentence }) {

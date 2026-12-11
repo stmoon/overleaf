@@ -23,31 +23,70 @@ const JSON_ONLY =
 // 번역 방식이 바뀌면 올린다: 예전 방식의 번역은 버리고 다시 만든다 (web ReadingNotes.mjs TR_VERSION 과 같게)
 export const TR_VERSION = 2
 
-// 번역 문체: 직역이 아니라 한국 연구자가 한 번 읽고 알아듣는 글
+// 번역 문체: 직역이 아니라 한국 연구자가 한 번 읽고 알아듣는 글 (미리 번역·즉석 번역이 함께 쓴다)
 export const KO_STYLE =
-  'Write Korean that a Korean graduate student understands on the first read, the way a skilled Korean ' +
-  'researcher would say it in a Korean paper. Do not translate word for word:\n' +
-  '  * Reorder freely to follow natural Korean word order; split long English noun chains; turn English ' +
-  'nominalizations and passives into plain active verbs (e.g. "the evaluation of X is performed" -> "X 를 평가한다").\n' +
-  '  * Avoid translationese: "~에 의해", "~를 통해 다룬다", "~하는 것이 가능하다", "~에 있어서", "그것", ' +
+  'Write Korean that a Korean graduate student understands on the first read, as a skilled Korean ' +
+  'researcher would explain it in a Korean paper. Translate the meaning, not the words:\n' +
+  '  * First understand what the sentence claims and why, using the surrounding text. Then write that ' +
+  'idea in natural Korean order: topic and conditions first, the main point at the end. Never keep English ' +
+  'word order or clause order when Korean reads better otherwise.\n' +
+  '  * A long or heavily nested sentence may become two or three short Korean sentences. Untangle ' +
+  'relative clauses ("which ...", "where ...") and stacked prepositional phrases instead of piling up ' +
+  'modifiers in front of one noun.\n' +
+  '  * Turn English nominalizations and passives into plain active verbs ' +
+  '(e.g. "the evaluation of X is performed" -> "X 를 평가한다"). Avoid translationese: "~에 의해", ' +
+  '"~를 통해 다룬다", "~하는 것이 가능하다", "~에 있어서", "~로 하여금", "그것", "이는 ~이기 때문이다" chains, ' +
   'long chains of "~의", needless passive voice.\n' +
+  '  * Resolve references with the surrounding text. A Korean sentence that starts with a bare "이는", ' +
+  '"이 점은", "그것은", "이들은" or drops the subject is hard to follow, so when the English uses "this", ' +
+  '"it", "they", "these approaches", "the latter" and the text makes the referent clear, name it ' +
+  '(e.g. after "The encoder maps each image to a feature vector.", "It is then normalized" -> ' +
+  '"인코더가 만든 특징 벡터는 이어서 정규화한다"; after a sentence on accurate camera calibration, ' +
+  '"This is critical outdoors" -> "이처럼 카메라를 정확히 보정하는 일은 야외에서 특히 중요하다").\n' +
+  '  * Technical terms: use the Korean term Korean papers actually use. The first time a term appears in ' +
+  'the given text, write it as "한국어(English)", e.g. "경로 계획(path planning)", "수치표고모델(DEM)"; ' +
+  'after that use the Korean term alone. When there is no settled Korean term, keep the English word ' +
+  '(e.g. MINCO, Fast Marching). Never invent odd literal Korean coinages. Pair only real technical terms, ' +
+  'not everyday words. Names of methods, baselines, software and datasets (e.g. Full 3D ESDF, Mesh + BVH, ' +
+  'A*) stay exactly as written, without a Korean version.\n' +
   '  * Use the plain written style (~한다, ~이다) consistently.\n' +
-  '  * For technical terms use the Korean term Korean papers actually use; when there is no settled Korean ' +
-  'term, keep the English word (e.g. MINCO, fast marching). Never invent odd literal Korean coinages.\n' +
-  '  * Keep every piece of meaning; add nothing that is not in the sentence.\n' +
+  '  * Keep every claim, number, condition and hedge ("may", "approximately"); add no facts, opinions ' +
+  'or explanations that are not in the text.\n' +
   '  Example. English: "Terrain-relative altitude is addressed through clearance requirements and a ' +
   'path-dependent soft altitude band." Bad (literal): "지형 상대 고도는 이격 요건과 경로 의존적인 소프트 고도 ' +
-  '대역을 통해 다룬다." Good: "지형으로부터의 고도는 최소 이격 거리 조건과, 경로에 따라 달라지는 소프트 고도 ' +
-  '범위로 관리한다."'
+  '대역을 통해 다룬다." Good: "지형 위 고도는 두 가지로 관리한다. 하나는 최소 이격 거리(clearance) 조건이고, ' +
+  '다른 하나는 경로에 따라 달라지는 소프트 고도 범위(soft altitude band)이다."'
+
+// 수식·인용·참조: 번역문은 편집기 해석 패널(수식 렌더링)과 한글 PDF(clsi KoreanPdfManager restoreRefs)가
+// 함께 쓴다. 한글 PDF 는 [1] 같은 인용 표시를 원고의 \cite 로, [라벨]·(라벨) 을 \ref·\eqref 로 되돌리고,
+// 나머지 글의 \ { } 는 글자로 바꾼다 → 수식 밖에 LaTeX 명령을 그대로 두면 PDF 에 글자로 찍힌다.
+export const KO_MARKUP =
+  'Math, citations and LaTeX:\n' +
+  '  * Copy every math expression exactly as written, with its delimiters ($...$, \\(...\\), \\[...\\]); ' +
+  'do not translate, simplify or re-typeset it. Symbols and variable names stay as math.\n' +
+  '  * Each citation command (\\cite{...}, \\citep{...}, \\citet{...}, [@key]) becomes exactly one ' +
+  'bracket mark, numbered from 1 within the sentence in source order: "\\cite{a}" -> "[1]", ' +
+  '"\\cite{a,b}" -> "[1, 2]". Put it right after the Korean words it supports. Never drop or merge them.\n' +
+  '  * A cross-reference keeps its label key: \\ref{key}, \\autoref{key}, \\cref{key} -> "[key]"; ' +
+  '\\eqref{key} -> "(key)". E.g. "Fig.~\\ref{fig:scenario}" -> "그림 [fig:scenario]", ' +
+  '"Eq.~\\eqref{eq:cost}" -> "식 (eq:cost)". Never guess the printed number.\n' +
+  '  * Other LaTeX outside math (\\textbf{}, \\emph{}, ~, \\,, \\%): write the resulting plain text ' +
+  '(e.g. "\\emph{risk region}" -> "위험 지역(risk region)", "5\\%" -> "5%"). Keep code, file names, ' +
+  'URLs and proper names of software as they are.'
 
 export const SENT_SYSTEM =
   'You help a Korean graduate student read an English academic paper (its Markdown or LaTeX source). ' +
-  'Sentences are given with their IDs in brackets like [s3], in reading order. For every sentence ID return:\n' +
-  '- translation: a Korean translation of that one sentence, using the others only for context. ' +
+  'Sentences are given with their IDs in brackets like [s3], in reading order and grouped by paragraph ' +
+  '(<paragraph> ... </paragraph>). Lines marked [ctx] are neighbouring sentences given only so you can ' +
+  'follow the argument: do not translate them. For every sentence ID return:\n' +
+  '- translation: the Korean translation of that sentence. Read the whole paragraph first and use it ' +
+  'to resolve pronouns, omitted subjects and the logical links between sentences, but keep each ' +
+  'sentence\'s content in its own translation (do not move meaning to a neighbouring ID). It may be ' +
+  'several short Korean sentences.\n' +
   KO_STYLE +
-  '\n  Keep math as LaTeX between $ signs; ' +
-  'turn citation keys and cross-references into short readable forms (e.g. [1], 그림 1).\n' +
-  '- glosses: the words or short phrases in that sentence a Korean graduate student may not know ' +
+  '\n' +
+  KO_MARKUP +
+  '\n- glosses: the words or short phrases in that sentence a Korean graduate student may not know ' +
   '(technical terms, uncommon words, idioms), at most 8. word is copied exactly as written in the ' +
   'sentence; meaning is the Korean meaning in this context, at most 10 characters, no parentheses. ' +
   'Never put math, LaTeX commands, citation keys or cross-references in glosses.\n' +
@@ -162,6 +201,99 @@ export function validateSentences(raw, ids) {
   return out
 }
 
+const MAX_PARAGRAPHS = 5000
+const MAX_PARAGRAPH_SENTENCES = 300
+const CONTEXT_BEFORE = 2 // 묶음 첫 문단 앞에 붙이는 앞 문단의 끝 문장 수
+
+/** 받은 문단 목록을 다듬는다: [[문장, ...], ...] (문장은 normalizeSentence, 너무 긴 것은 뺀다) */
+export function cleanParagraphs(paragraphs) {
+  if (!Array.isArray(paragraphs)) return []
+  const out = []
+  for (const p of paragraphs.slice(0, MAX_PARAGRAPHS)) {
+    if (!Array.isArray(p)) continue
+    const sents = p
+      .filter(s => typeof s === 'string')
+      .slice(0, MAX_PARAGRAPH_SENTENCES)
+      .map(normalizeSentence)
+      .filter(s => s && s.length <= MAX_SENTENCE_CHARS)
+    if (sents.length) out.push(sents)
+  }
+  return out
+}
+
+/**
+ * 물을 문장(todo)을 문단째로 묶는다. 번역은 문장마다 따로 저장하지만(편집기·한글 PDF 가 문장 단위로 찾는다)
+ * 모델에는 문단 전체를 함께 보여 대명사·생략·문장 사이 논리를 풀게 한다.
+ *  - 같은 문단의 문장은 되도록 한 묶음에 넣는다 (묶음 하나에 물을 문장은 size 개까지)
+ *  - 문단 안의 이미 번역된 문장은 [ctx] 로 함께 보낸다 (번역하지 않는다)
+ *  - 바로 앞 문단이 같은 묶음에 없으면 그 끝 두 문장을 [ctx] 로 앞에 붙인다
+ *  - paragraphs 에 없는 문장(예전 편집기)은 받은 순서대로 이어 보고, 앞 두 문장을 문맥으로 붙인다
+ * @param {string[]} todo 물을 문장 (normalizeSentence 된 것)
+ * @param {string[][]} paragraphs 원고 순서의 문단들 (cleanParagraphs 된 것)
+ * @returns {{ids: Record<string, string>, text: string}[]}
+ */
+export function buildSentenceBatches(todo, paragraphs = [], size = SENT_BATCH) {
+  const want = new Set(todo)
+  const taken = new Set() // 이미 어느 문단에 [sN] 으로 넣은 문장
+  // 덩어리: {sents, ask: Set(물을 문장), at: 원고 문단 번호(-1: 모름), before: [문맥 문장]}
+  const chunks = []
+  const pushGroup = (sents, at, before) => {
+    // 물을 문장이 size 개를 넘는 문단은 나눈다 (뒤 덩어리는 앞 덩어리의 끝 문장을 문맥으로)
+    let start = 0
+    let ask = new Set()
+    for (let i = 0; i < sents.length; i++) {
+      const s = sents[i]
+      if (want.has(s) && !taken.has(s)) {
+        if (ask.size === size) {
+          chunks.push({ sents: sents.slice(start, i), ask, at, before })
+          before = sents.slice(Math.max(start, i - CONTEXT_BEFORE), i)
+          start = i
+          ask = new Set()
+        }
+        taken.add(s)
+        ask.add(s)
+      }
+    }
+    if (ask.size) chunks.push({ sents: sents.slice(start), ask, at, before })
+  }
+  paragraphs.forEach((sents, i) => {
+    if (sents.some(s => want.has(s) && !taken.has(s))) {
+      pushGroup(sents, i, i > 0 ? paragraphs[i - 1].slice(-CONTEXT_BEFORE) : [])
+    }
+  })
+  const rest = todo.filter(s => !taken.has(s))
+  for (let i = 0; i < rest.length; i += size) {
+    pushGroup(rest.slice(i, i + size), -1, rest.slice(Math.max(0, i - CONTEXT_BEFORE), i))
+  }
+
+  const batches = []
+  let cur = null
+  for (const c of chunks) {
+    if (!cur || cur.count + c.ask.size > size) {
+      cur = { ids: {}, lines: [], count: 0, lastAt: null }
+      batches.push(cur)
+    }
+    // 앞 문단(또는 앞 덩어리)이 바로 위에 없으면 그 끝 문장을 문맥으로
+    const follows = c.at >= 0 && cur.lastAt === c.at - 1
+    if (c.before.length && !follows && !(c.at >= 0 && cur.lastAt === c.at)) {
+      cur.lines.push('<paragraph>', ...c.before.map(s => `[ctx] ${s}`), '</paragraph>')
+    }
+    cur.lines.push(c.at >= 0 ? '<paragraph>' : '<text>')
+    for (const s of c.sents) {
+      if (c.ask.has(s)) {
+        const id = `s${++cur.count}`
+        cur.ids[id] = s
+        cur.lines.push(`[${id}] ${s}`)
+      } else {
+        cur.lines.push(`[ctx] ${s}`)
+      }
+    }
+    cur.lines.push(c.at >= 0 ? '</paragraph>' : '</text>')
+    cur.lastAt = c.at
+  }
+  return batches.map(b => ({ ids: b.ids, text: b.lines.join('\n') }))
+}
+
 function emptyData() {
   return {
     context: '',
@@ -238,7 +370,7 @@ async function pool(jobs, n) {
  * 프로젝트 하나씩 처리한다(한 작업이 이미 PARALLEL 개를 동시에 묻는다).
  */
 export function createPrep({ store, ask, logger = console }) {
-  const jobs = new Map() // projectId -> {words:Set, sentences:Set, provider}
+  const jobs = new Map() // projectId -> {words:Set, sentences:Set, paragraphs:string[][], provider}
   let chain = Promise.resolve()
 
   function clean(data, { words = [], sentences = [] }) {
@@ -268,8 +400,11 @@ export function createPrep({ store, ask, logger = console }) {
     while (job.words.size || job.sentences.size) {
       const words = [...job.words].filter(w => !(w in data.words))
       const sents = [...job.sentences].filter(s => !(s in data.sentences))
+      // 문단 정보: 문맥으로만 쓴다 (원고 순서의 문단들, 물을 문장이 든 것과 그 앞 문단)
+      const paragraphs = job.paragraphs
       job.words.clear()
       job.sentences.clear()
+      job.paragraphs = []
       data.status = 'running'
       data.error = null
       data.total = words.length + sents.length
@@ -315,22 +450,17 @@ export function createPrep({ store, ask, logger = console }) {
             await progress()
           })
         }
-        for (let i = 0; i < todoS.length; i += SENT_BATCH) {
-          const batch = todoS.slice(i, i + SENT_BATCH)
+        // 문단째로 묶어 앞뒤 문장을 문맥으로 함께 보낸다 (번역은 문장마다 따로 받는다)
+        for (const { ids, text } of buildSentenceBatches(todoS, paragraphs, SENT_BATCH)) {
           tasks.push(async () => {
-            const ids = {}
-            const lines = batch.map((s, k) => {
-              ids[`s${k + 1}`] = s
-              return `[s${k + 1}] ${s}`
-            })
             const raw = await askJson(
               SENT_SYSTEM,
-              `${head}\n\nSentences:\n${lines.join('\n')}`,
+              `${head}\n\nSentences:\n${text}`,
               SENT_SCHEMA
             )
             if (!raw) return
             Object.assign(data.sentences, validateSentences(raw, ids))
-            for (const s of batch) answered.set(s, (answered.get(s) || 0) + 1)
+            for (const s of Object.values(ids)) answered.set(s, (answered.get(s) || 0) + 1)
             await progress()
           })
         }
@@ -378,8 +508,11 @@ export function createPrep({ store, ask, logger = console }) {
       return { kept: true, removed }
     },
 
-    /** 없는 것만 준비를 맡긴다. 이미 돌고 있으면 그 작업이 이어서 한다. */
-    async start(projectId, { provider = 'anthropic', context, words, sentences }) {
+    /**
+     * 없는 것만 준비를 맡긴다. 이미 돌고 있으면 그 작업이 이어서 한다.
+     * paragraphs(선택): 원고 순서의 문단 [[문장, ...], ...]. 번역할 때 문맥으로만 쓴다.
+     */
+    async start(projectId, { provider = 'anthropic', context, words, sentences, paragraphs }) {
       const data = await store.read(projectId)
       if (typeof context === 'string' && context.trim()) {
         const ctx = context.trim().slice(0, 4000)
@@ -394,6 +527,7 @@ export function createPrep({ store, ask, logger = console }) {
       if (job) {
         todo.words.forEach(w => job.words.add(w))
         todo.sentences.forEach(s => job.sentences.add(s))
+        if (todo.sentences.length) job.paragraphs.push(...cleanParagraphs(paragraphs))
         job.provider = provider
         return { status: 'running', queued }
       }
@@ -403,6 +537,7 @@ export function createPrep({ store, ask, logger = console }) {
       job = {
         words: new Set(todo.words),
         sentences: new Set(todo.sentences),
+        paragraphs: todo.sentences.length ? cleanParagraphs(paragraphs) : [],
         provider,
       }
       jobs.set(projectId, job)

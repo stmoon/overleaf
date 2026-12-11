@@ -57,7 +57,7 @@ export async function syncPrep(doc: string) {
   syncing = true
   try {
     await ensureLoaded()
-    const { context, words, sentences } = extract(doc)
+    const { context, words, sentences, paragraphs } = extract(doc)
     const haveWords = data?.words || {}
     const haveSentences = data?.sentences || {}
     const todoWords = words.filter(w => !(w in haveWords))
@@ -69,6 +69,8 @@ export async function syncPrep(doc: string) {
         context,
         words: todoWords,
         sentences: todoSentences,
+        // 물을 문장이 든 문단과 그 앞 문단만 (번역 문맥)
+        paragraphs: contextParagraphs(paragraphs, new Set(todoSentences)),
       })
       await load()
     }
@@ -118,15 +120,37 @@ export function wordMeaning(
 
 const liveTr = new Map<string, Promise<string>>()
 
-/** 문장 번역: 미리 준비한 것, 없으면 바로 물어 본다 (한 번 물은 것은 기억) */
-export function translationOf(key: string): Promise<string> {
+/** 물을 문장이 든 문단과 그 바로 앞 문단 (원고 순서) */
+function contextParagraphs(paragraphs: string[][], todo: Set<string>) {
+  if (!todo.size) return []
+  const keep = new Set<number>()
+  paragraphs.forEach((p, i) => {
+    if (p.some(s => todo.has(s))) {
+      if (i > 0) keep.add(i - 1)
+      keep.add(i)
+    }
+  })
+  return [...keep].sort((a, b) => a - b).map(i => paragraphs[i])
+}
+
+/**
+ * 문장 번역: 미리 준비한 것, 없으면 바로 물어 본다 (한 번 물은 것은 기억).
+ * context: 그 문장이 든 문단(과 앞 문단) — 대명사·생략을 풀게 함께 보낸다
+ */
+export function translationOf(key: string, context = ''): Promise<string> {
   const ready = sentencePrep(key)?.tr
   if (ready) return Promise.resolve(ready)
   let p = liveTr.get(key)
   if (!p) {
     p = (async () => {
       const provider = await usableProvider()
-      const r = await aiApi.define({ provider, kind: 'translate', word: '-', sentence: key })
+      const r = await aiApi.define({
+        provider,
+        kind: 'translate',
+        word: '-',
+        sentence: key,
+        ...(context ? { context } : {}),
+      })
       return r.text.trim()
     })()
     p.catch(() => liveTr.delete(key))

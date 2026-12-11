@@ -181,7 +181,13 @@ function validateDefine(body) {
   if (body.kind === 'translate') {
     const sentence = reqString(body, 'sentence')
     if (sentence.length > 2000) bad('sentence must be at most 2000 characters')
-    return { ...c, prompt: buildTranslatePrompt({ sentence: sentence.trim() }), postprocess: t => t.trim() }
+    const context = optString(body, 'context')
+    if (context && context.length > 8000) bad('context must be at most 8000 characters')
+    return {
+      ...c,
+      prompt: buildTranslatePrompt({ sentence: sentence.trim(), context: context?.trim() || undefined }),
+      postprocess: t => t.trim(),
+    }
   }
   const word = reqString(body, 'word')
   if (word.length > 200) bad('word must be at most 200 characters')
@@ -279,6 +285,8 @@ export function createServer(
       context: typeof body.context === 'string' ? body.context : '',
       words: list(body.words),
       sentences: list(body.sentences),
+      // 문단(선택): [[문장, ...], ...] — 번역 문맥으로만 쓴다
+      paragraphs: Array.isArray(body.paragraphs) ? body.paragraphs : [],
     })
     return sendJson(res, 202, result)
   }

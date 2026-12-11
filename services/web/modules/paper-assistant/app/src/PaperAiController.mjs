@@ -94,7 +94,7 @@ async function rewrite(req, res, next) {
 }
 
 async function define(req, res, next) {
-  const { word, sentence, brief, kind } = req.body || {}
+  const { word, sentence, brief, kind, context } = req.body || {}
   const translate = kind === 'translate'
   if (translate && (typeof sentence !== 'string' || !sentence.trim())) {
     return res.status(400).json({ error: '문장이 필요합니다.' })
@@ -109,7 +109,8 @@ async function define(req, res, next) {
         word: translate ? '-' : word,
         sentence: clip(sentence, 2000),
         brief: brief === true,
-        ...(translate ? { kind: 'translate' } : {}),
+        // 번역: 문장이 든 문단(과 앞 문단)을 문맥으로 함께 넘긴다
+        ...(translate ? { kind: 'translate', context: clip(context, 8000) } : {}),
         ...identity(req),
       },
       timeout: 60_000,
@@ -192,7 +193,7 @@ async function prepGet(req, res, next) {
 }
 
 async function prepStart(req, res, next) {
-  const { words, sentences, context } = req.body || {}
+  const { words, sentences, context, paragraphs } = req.body || {}
   const strings = (v, max, each) =>
     Array.isArray(v)
       ? v.filter(x => typeof x === 'string' && x.length <= each).slice(0, max)
@@ -208,6 +209,10 @@ async function prepStart(req, res, next) {
           context: clip(context, 4000),
           words: strings(words, 20_000, 40),
           sentences: strings(sentences, 5000, 1000),
+          // 문단(번역 문맥): [[문장, ...], ...]
+          paragraphs: Array.isArray(paragraphs)
+            ? paragraphs.slice(0, 5000).map(p => strings(p, 300, 1000)).filter(p => p.length)
+            : [],
         },
         timeout: 10_000,
       }

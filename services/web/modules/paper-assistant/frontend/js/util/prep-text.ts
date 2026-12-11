@@ -234,12 +234,29 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
   return out
 }
 
+/**
+ * 즉석 번역의 문맥: 문장(key)이 든 문단 전체와 바로 앞 문단의 끝 두 문장 (못 찾으면 '')
+ */
+export function paragraphContext(paragraphs: SourceParagraph[], key: string): string {
+  const i = paragraphs.findIndex(p => p.sentences.some(s => s.key === key))
+  if (i < 0) return ''
+  const before = i > 0 ? paragraphs[i - 1].sentences.slice(-2).map(s => s.key) : []
+  const here = paragraphs[i].sentences.map(s => s.key)
+  return [...before, ...(before.length ? [''] : []), ...here].join('\n')
+}
+
 /** 위치가 든 문단 (없으면 null) */
 export function paragraphAt(paragraphs: SourceParagraph[], pos: number) {
   return paragraphs.find(p => pos >= p.from && pos <= p.to) || null
 }
 
-export type Extracted = { context: string; words: string[]; sentences: string[] }
+// paragraphs: 원고 순서의 문단별 문장 키 (번역할 때 앞뒤 문장을 문맥으로 함께 보낸다)
+export type Extracted = {
+  context: string
+  words: string[]
+  sentences: string[]
+  paragraphs: string[][]
+}
 
 export function extract(doc: string): Extracted {
   const lines = doc.split('\n')
@@ -257,6 +274,10 @@ export function extract(doc: string): Extracted {
     for (const w of wordsOf(line)) words.add(w)
   }
   const sentences = new Set<string>()
-  for (const p of paragraphsOf(doc)) for (const s of p.sentences) sentences.add(s.key)
-  return { context: contextOf(doc), words: [...words], sentences: [...sentences] }
+  const paragraphs: string[][] = []
+  for (const p of paragraphsOf(doc)) {
+    paragraphs.push(p.sentences.map(s => s.key))
+    for (const s of p.sentences) sentences.add(s.key)
+  }
+  return { context: contextOf(doc), words: [...words], sentences: [...sentences], paragraphs }
 }

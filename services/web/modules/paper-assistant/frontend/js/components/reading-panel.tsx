@@ -10,7 +10,7 @@ import { editorBridge } from '../util/editor-bridge'
 import { useActivePane } from '../util/active-pane'
 import { centerOn, gotoParagraph, useParagraphNumbersToggle } from '../util/paragraph-numbers'
 import { onPrepChange, prepStatus, sentencePrep, translationOf } from '../util/prep-client'
-import { paragraphAt, SourceParagraph } from '../util/prep-text'
+import { paragraphAt, paragraphContext, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { sourceParagraphs } from '../util/source-index'
 import { setMathText } from '../util/math-text'
@@ -64,6 +64,12 @@ function save(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {}
+}
+
+/** 즉석 번역에 함께 보낼 문맥: 편집기 원고에서 그 문장이 든 문단과 앞 문단 (없으면 '') */
+function contextOf(key: string) {
+  const v = editorBridge.getView()
+  return v ? paragraphContext(sourceParagraphs(v.state.doc), key) : ''
 }
 
 /** 수식을 그려 보여 주는 글 (MathJax 가 DOM 을 바꾸므로 React 가 자식을 그리지 않는다) */
@@ -221,7 +227,7 @@ export default function ReadingPanel() {
     if (ready) return setSelectedTr(ready)
     let live = true
     setSelectedTr('…')
-    translationOf(selected).then(tr => live && setSelectedTr(tr))
+    translationOf(selected, contextOf(selected)).then(tr => live && setSelectedTr(tr))
     return () => {
       live = false
     }
@@ -347,7 +353,7 @@ export default function ReadingPanel() {
   async function translateNow(key: string) {
     liveTr.set(key, '...')
     rerender()
-    liveTr.set(key, await translationOf(key))
+    liveTr.set(key, await translationOf(key, contextOf(key)))
     rerender()
   }
 
