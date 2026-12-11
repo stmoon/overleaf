@@ -14,6 +14,8 @@ import { paragraphAt, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { sourceParagraphs } from '../util/source-index'
 import { setMathText } from '../util/math-text'
+import { withRealRefs } from '../util/ref-numbers'
+import { onAux } from '../extensions/paper-visual'
 import { setCompileInfo, setProjectFiles } from '../util/compile-info'
 import { useFileTreeData } from '@/shared/context/file-tree-data-context'
 import { onSelectedSentence, selectedSentence, setSelectedSentence } from '../util/selected-sentence'
@@ -298,6 +300,7 @@ export default function ReadingPanel() {
   }, [])
 
   useEffect(() => onPrepChange(rerender), [rerender])
+  useEffect(() => onAux(rerender), [rerender])
 
   // 고른 문장이 보이게
   useEffect(() => {
@@ -394,7 +397,7 @@ export default function ReadingPanel() {
           }}
         >
           <div style={{ flex: 1, color: C.tr, fontSize: 15.5, fontWeight: 500, lineHeight: 1.6 }}>
-            <MathText text={selectedTr} />
+            <MathText text={selected ? withRealRefs(selected, selectedTr) : selectedTr} />
           </div>
           <button
             type="button"
@@ -574,7 +577,9 @@ export default function ReadingPanel() {
                 ) : null
               })()}
               {paragraph.sentences.map(s => {
-                const tr = sentencePrep(s.key)?.tr || liveTr.get(s.key)
+                const raw = sentencePrep(s.key)?.tr || liveTr.get(s.key)
+                // 그림·표·식 번호는 컴파일 결과의 실제 번호로
+                const tr = raw ? withRealRefs(s.key, raw) : raw
                 const isCur = s.key === current
                 return (
                   <span

@@ -151,27 +151,79 @@ function restoreRefs(source, tr, keep) {
     let i = 0
     out = out.replace(CITE_MARK, () => keep(`~${cites[i++]}`))
   }
+  const left = []
   for (const m of source.matchAll(REF_RE)) {
     const cmd = m[0]
     if (/^cite/.test(m[1])) continue
     for (const key of m[3].split(',').map(k => k.trim()).filter(Boolean)) {
-      const short = key.replace(/^[A-Za-z]+:/, '')
-      if (short.length < 2) continue
-      const name = short
-        .split('')
-        .map(ch => (/[_&%#]/.test(ch) ? `\\\\?${ch}` : escapeRe(ch)))
-        .join('')
       const one = m[3].includes(',') ? cmd.replace(m[3], key) : cmd
+      const short = key.replace(/^[A-Za-z]+:/, '')
+      // 라벨 그대로([fig:4], (eq:speed), fig:4) 또는 두 글자 이상 꼬리 이름(fm\_speed, 3pass)
+      const names = [escapeRe(key)]
+      if (short.length >= 2) {
+        names.push(
+          '(?<![0-9A-Za-z])' +
+            short
+              .split('')
+              .map(ch => (/[_&%#]/.test(ch) ? `\\\\?${ch}` : escapeRe(ch)))
+              .join('') +
+            '(?![0-9A-Za-z])'
+        )
+      }
       // eqref 는 괄호까지 스스로 넣으므로 번역의 괄호도 함께 바꾼다. 인용 [키] 도 마찬가지
-      const re = new RegExp(`[(\\[]?(?:${escapeRe(key)}|${name})[)\\]]?`)
+      const re = new RegExp(`[(\\[]?(?:${names.join('|')})[)\\]]?`)
       if (re.test(out)) {
         out = out.replace(re, () => keep(one))
-        break
+        continue
       }
+      // 라벨 꼬리를 번호처럼 쓴 번역: \ref{fig:4} → "그림 4", \eqref{eq:2} → "식 (2)", \ref{sec:3} → "3절"
+      const kind = key.includes(':') ? key.split(':')[0].toLowerCase() : ''
+      const words = KIND_WORDS[kind] || ANY_WORDS
+      if (/^[A-Za-z0-9.-]+$/.test(short)) {
+        const t = escapeRe(short)
+        const before = new RegExp(`(${words})(\\s*)\\(?\\s*${t}\\s*\\)?(?![0-9A-Za-z])`)
+        const after = new RegExp(`(?<![0-9A-Za-z.-])${t}(\\s*)(${AFTER_WORDS})`)
+        if (before.test(out)) {
+          out = out.replace(before, (_m, w, sp) => `${w}${sp || ' '}${keep(one)}`)
+          continue
+        }
+        if ((kind === 'sec' || !kind) && after.test(out)) {
+          out = out.replace(after, (_m, sp, w) => `${keep(one)}${sp}${w}`)
+          continue
+        }
+      }
+      left.push(one)
+    }
+  }
+  // 남은 것: 모델이 짐작한 번호를 순서대로 \ref 로 (남은 수와 번호 자리 수가 같을 때만)
+  if (left.length) {
+    const spot = new RegExp(
+      `(?:(${ANY_WORDS})(\\s*)\\(?(?:${NUM})\\)?(?![0-9A-Za-z]))|(?:(?<![0-9A-Za-z.\\u0001-])(?:${NUM})(\\s*)(${AFTER_WORDS}))`,
+      'g'
+    )
+    const found = out.match(spot) || []
+    if (found.length === left.length) {
+      let i = 0
+      out = out.replace(spot, (_m, w, sp, sp2, w2) =>
+        w != null ? `${w}${sp || ' '}${keep(left[i++])}` : `${keep(left[i++])}${sp2}${w2}`
+      )
     }
   }
   return out
 }
+
+// 라벨 앞머리 → 번역에서 그 번호 앞에 오는 말 (해석 패널 web ref-numbers.ts 와 같은 규칙)
+const KIND_WORDS = {
+  fig: '그림|Fig\\.?|Figure',
+  tab: '표|Table',
+  eq: '수식|식|Eq\\.?|Equation',
+  alg: '알고리즘|Algorithm',
+  sec: '절|장|Section',
+  app: '부록|Appendix',
+}
+const ANY_WORDS = Object.values(KIND_WORDS).join('|')
+const AFTER_WORDS = '절|장'
+const NUM = '[0-9]+(?:\\.[0-9]+)*|[IVX]+(?:-[A-Z](?:\\.[0-9]+)?)?|[A-Z](?:\\.[0-9]+)?'
 
 /** 원고 문장 match 를 번역 tr 로: 구조(앞 \item·\STATE, \label, 문장 뒤 닫는 괄호)는 그대로 둔다 */
 function replacementFor(match, tr, escape) {

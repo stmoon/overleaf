@@ -22,6 +22,15 @@ let bibNumbers: Map<string, string> | null = null
 let labelNumbers: Map<string, string> | null = null
 let auxFor = ''
 let auxVersion = 0
+const auxListeners = new Set<() => void>()
+
+/** 컴파일 결과(output.aux)의 번호를 새로 읽으면 (해석 패널이 번역의 그림·표 번호를 다시 맞춘다) */
+export function onAux(fn: () => void) {
+  auxListeners.add(fn)
+  return () => {
+    auxListeners.delete(fn)
+  }
+}
 
 /** \bibcite / \newlabel{key}{{번호}{쪽}...} 의 첫 인자 (\relax 같은 꾸밈은 벗긴다) */
 export function parseAux(aux: string) {
@@ -64,6 +73,7 @@ async function loadAux() {
     labelNumbers = null
   }
   auxVersion++
+  auxListeners.forEach(fn => fn())
   return true
 }
 
