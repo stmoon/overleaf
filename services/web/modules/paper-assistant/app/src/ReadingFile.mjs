@@ -14,13 +14,16 @@ async function load(projectId, { flush }) {
   if (flush) await DocumentUpdaterHandler.promises.flushProjectToMongo(projectId)
   const docs = await ProjectEntityHandler.promises.getAllDocs(projectId)
   let readingText = null
+  let readingId = null
   const parts = []
   for (const path of Object.keys(docs).sort()) {
     const text = (docs[path].lines || []).join('\n')
-    if (path === READING_PATH) readingText = text
-    else if (TEXT_DOC.test(path)) parts.push(text)
+    if (path === READING_PATH) {
+      readingText = text
+      readingId = docs[path]._id
+    } else if (TEXT_DOC.test(path)) parts.push(text)
   }
-  return { readingText, docsText: parts.join('\n\n') }
+  return { readingText, readingId, docsText: parts.join('\n\n') }
 }
 
 /** reading.md 의 해석 (없으면 빈 것) */
@@ -40,19 +43,33 @@ export function persistReading(projectId, userId, prepared) {
   const next = prev
     .catch(() => {})
     .then(async () => {
-      const { readingText, docsText } = await load(projectId, { flush: true })
+      const { readingText, readingId, docsText } = await load(projectId, { flush: true })
       const merged = mergeReading(parseReading(readingText || ''), prepared, docsText)
       const text = renderReading(merged, merged.order)
       let written = false
       // 해석할 문장이 하나도 없으면 파일을 새로 만들지 않는다
       if (text !== readingText && (readingText != null || merged.order.length)) {
-        await EditorController.promises.upsertDocWithPath(
-          projectId,
-          READING_PATH,
-          text.split('\n'),
-          SOURCE,
-          userId
-        )
+        if (readingId) {
+          // 있는 파일은 변경 추적 없이 바꾼다: 기계가 쓰는 해석 파일이다. 변경 추적이 켜진 사용자로 쓰면
+          // 문장마다 추적 변경이 생기고, 전체 재번역처럼 크게 바뀌면 document-updater 의 한도(2000개)를
+          // 넘어 "too many comments or tracked changes" 로 저장이 실패한다
+          await DocumentUpdaterHandler.promises.setDocument(
+            projectId,
+            readingId,
+            userId,
+            text.split('\n'),
+            SOURCE,
+            false
+          )
+        } else {
+          await EditorController.promises.upsertDocWithPath(
+            projectId,
+            READING_PATH,
+            text.split('\n'),
+            SOURCE,
+            userId
+          )
+        }
         written = true
         logger.debug({ projectId, sentences: merged.order.length }, 'paper-reading: written')
       }

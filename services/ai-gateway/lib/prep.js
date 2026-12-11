@@ -316,9 +316,11 @@ export function createPrepStore(dir) {
   return {
     async read(id) {
       try {
-        const data = { ...emptyData(), ...JSON.parse(await fs.readFile(file(id), 'utf8')) }
-        // 예전 번역 방식의 결과는 버린다 (다음에 열 때 새 방식으로 다시 준비한다)
-        if (data.trVersion !== TR_VERSION) {
+        const saved = JSON.parse(await fs.readFile(file(id), 'utf8'))
+        const data = { ...emptyData(), ...saved }
+        // 예전 번역 방식의 결과는 버린다 (다음에 열 때 새 방식으로 다시 준비한다).
+        // trVersion 이 없는 파일은 버전을 매기기 전(v1)의 것이다 — emptyData() 의 현재 버전으로 덮여 살아남지 않게
+        if ((saved.trVersion ?? 1) !== TR_VERSION) {
           data.sentences = {}
           data.trVersion = TR_VERSION
         }

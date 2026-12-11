@@ -140,6 +140,17 @@ describe('문장 번역 + 어려운 단어', () => {
     assert.equal(d.pdf, undefined)
     assert.deepEqual(d.words, { a: 'b' })
   })
+
+  it('trVersion 이 없는 파일(버전 매기기 전 번역)은 예전 방식으로 보고 번역을 버린다', async () => {
+    const dir = await fs.mkdtemp(Path.join(os.tmpdir(), 'prep-nover-'))
+    await fs.writeFile(
+      Path.join(dir, 'p1.json'),
+      JSON.stringify({ words: { a: 'b' }, sentences: { 'Old sentence here.': { tr: '옛 번역', gl: [] } } })
+    )
+    const d = await createPrepStore(dir).read('p1')
+    assert.deepEqual(d.sentences, {})
+    assert.deepEqual(d.words, { a: 'b' })
+  })
 })
 
 describe('저장 동시성', () => {
