@@ -125,10 +125,44 @@ Claude Code·Claude Desktop 이 이 Overleaf 에 MCP 로 바로 붙는다
    `claude mcp add --transport http --scope user overleaf https://<주소>/mcp --header "Authorization: Bearer <토큰>"`
    (Claude Desktop 은 같은 화면의 `mcp-remote` 설정을 쓴다)
 
-도구: `list_projects`, `list_files`, `read_file`(글, png·jpg 그림), `write_file`, `edit_file`,
-`compile`(LaTeX 오류·경고를 파일·줄 번호로 요약, PDF 주소), `get_reading`(reading.md 해석).
-권한은 토큰 주인의 Overleaf 권한과 같다. 쓴 내용은 열려 있는 편집기에 바로 반영된다.
-토큰은 `users.paperMcpTokens` 에 SHA-256 으로만 저장하고, 같은 화면에서 모두 지울 수 있다.
+도구 (논문 작성 보조: "링크 → 목차 → 문단 읽기 → 고치기 → 컴파일" 순서로 쓰게 안내한다):
+
+| 도구 | 하는 일 |
+|---|---|
+| `resolve_project_url` | 프로젝트 링크 → id·이름·내 권한·루트 문서. 다른 도구의 `project_id` 에도 링크를 그대로 넣어도 된다 |
+| `get_outline` | 절 번호(1, 3.2, A)·제목, 문단마다 P 번호(편집기와 같다, 파일마다 1부터)·절 안 번호·줄 범위. `\input`·`\include` 를 따라간다 |
+| `read_paragraph` | `{section:"3.2", p:2}` / `{section, local}` / `{p, file}` 로 문단 원문 |
+| `replace_paragraph` | 문단만 바꾼다. `original`(읽은 글)이 지금 글과 다르면 거절(그사이 사람이 고친 경우) |
+| `locate_pdf` | PDF 쪽(과 높이 y) → 그 쪽의 문단들을 읽는 순서로 (컴파일 후 서버 SyncTeX) |
+| `list_projects` `list_files` `read_file` `write_file` `edit_file` `compile` `get_reading` | 예전 그대로 |
+
+- 문단 나누기는 편집기(`frontend/js/util/prep-text.ts`)와 같은 규칙을 서버(`PaperOutline.mjs`)에 옮겼다.
+  둘이 어긋나지 않는지 `test/unit/src/PaperOutline.test.mjs` 가 같은 글로 비교한다.
+- "3.2절 P2": 그 절 안에 편집기 번호 P2 문단이 있으면 그것, 없으면 절 안 둘째 문단.
+- 권한은 토큰 주인의 Overleaf 권한과 같다. 쓴 내용은 열려 있는 편집기에 바로 반영된다.
+- 개인 토큰은 `users.paperMcpTokens` 에 SHA-256 으로만 저장하고, 같은 화면에서 모두 지울 수 있다
+  (claude.ai·ChatGPT 연결도 함께 끊는다).
+
+### claude.ai · ChatGPT 커넥터 (OAuth 2.1)
+
+자비스 MCP 와 같은 구조: 바깥 관문 하나만 Cloudflare 임시 터널로 인터넷에 연다.
+
+```
+claude.ai/ChatGPT ─https─▶ xxx.trycloudflare.com ─▶ cloudflared(이 맥) ─▶ mcp-edge(nginx, 127.0.0.1:8780) ─▶ overleaf
+```
+
+- 관문(`mcp-edge/nginx.conf`)이 넘기는 주소: `/mcp`, `/.well-known/oauth-protected-resource[/mcp]`,
+  `/.well-known/oauth-authorization-server[/mcp]`, `/oauth/register`, `/oauth/token`, `/oauth/authorize`.
+  나머지(로그인, 편집기, 프로젝트, 파일 다운로드…)는 모두 404. 쿠키는 지우고 넘긴다.
+- OAuth(`McpOAuth.mjs`): 동적 클라이언트 등록, PKCE(S256) 필수, 공개 클라이언트.
+  `/oauth/authorize` 는 tailnet 주소의 동의 화면(`/oauth/consent`, 로그인·CSRF)으로 넘긴다 →
+  **허용은 Tailscale 이 켜진 기기에서만 할 수 있다.** 코드 10분·한 번, 접근 토큰 1시간, 갱신 토큰 60일(쓸 때마다 바뀜).
+  저장: `paperMcpOAuthClients`, `paperMcpOAuthCodes`, `paperMcpOAuthTokens`(SHA-256, 만료 TTL 색인).
+- 켜기: `docker compose up -d mcp-edge` → `./mcp-tunnel.sh install` → 나온 주소를
+  claude.ai 설정 → 커넥터 → 사용자 지정 커넥터 추가 (ChatGPT 는 설정 → 커넥터 → 개발자 모드).
+  끄기: `./mcp-tunnel.sh uninstall`.
+- 임시 터널은 cloudflared 가 다시 뜨면 주소가 바뀐다 → 커넥터를 새 주소로 다시 추가한다 (`./mcp-tunnel.sh url`).
+  고정 주소가 필요하면 Cloudflare 계정의 이름 있는 터널로 바꾼다.
 
 ## 업로드 크기
 

@@ -9,6 +9,7 @@ import PaperProjectController from './PaperProjectController.mjs'
 import ReviewController from './ReviewController.mjs'
 import KoreanPdfController from './KoreanPdfController.mjs'
 import McpController from './McpController.mjs'
+import McpOAuth from './McpOAuth.mjs'
 import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
 
 const rateLimiters = {
@@ -22,6 +23,7 @@ const rateLimiters = {
   }),
   newPaper: new RateLimiter('paper-new', { points: 20, duration: 60 }),
   mcp: new RateLimiter('paper-mcp', { points: 240, duration: 60 }),
+  oauth: new RateLimiter('paper-mcp-oauth', { points: 60, duration: 60 }),
 }
 
 export default {
@@ -30,6 +32,15 @@ export default {
     const limit = RateLimiterMiddleware.rateLimit(rateLimiters.mcp)
     publicApiRouter.post('/mcp', limit, McpController.mcp)
     publicApiRouter.get('/mcp', McpController.mcpGet)
+    // claude.ai·ChatGPT 커넥터용 OAuth 2.1 (McpOAuth.mjs). 동의 화면(/oauth/consent)은 webRouter(로그인·CSRF)
+    const oauthLimit = RateLimiterMiddleware.rateLimit(rateLimiters.oauth)
+    publicApiRouter.get('/.well-known/oauth-protected-resource', McpOAuth.protectedResource)
+    publicApiRouter.get('/.well-known/oauth-protected-resource/mcp', McpOAuth.protectedResource)
+    publicApiRouter.get('/.well-known/oauth-authorization-server', McpOAuth.authorizationServer)
+    publicApiRouter.get('/.well-known/oauth-authorization-server/mcp', McpOAuth.authorizationServer)
+    publicApiRouter.post('/oauth/register', oauthLimit, McpOAuth.register)
+    publicApiRouter.get('/oauth/authorize', oauthLimit, McpOAuth.authorize)
+    publicApiRouter.post('/oauth/token', oauthLimit, McpOAuth.token)
   },
 
   apply(webRouter) {
@@ -53,6 +64,8 @@ export default {
     webRouter.get('/paper/mcp', login, McpController.tokenPage)
     webRouter.post('/paper/mcp/token', login, limit('newPaper'), McpController.newToken)
     webRouter.post('/paper/mcp/revoke', login, McpController.revokeTokens)
+    webRouter.get('/oauth/consent', login, McpOAuth.consentPage)
+    webRouter.post('/oauth/consent', login, McpOAuth.consentDecide)
 
     // AI
     const ai = '/project/:Project_id/paper/ai'

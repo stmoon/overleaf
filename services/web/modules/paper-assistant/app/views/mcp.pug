@@ -9,8 +9,8 @@ block content
 			.col-lg-8.col-xl-7.m-auto
 				h1.h3 Claude 연결 (MCP)
 				p.text-muted
-					| Claude Code·Claude Desktop 이 이 Overleaf 에 바로 붙어 프로젝트 목록, 파일 읽기·쓰기·고치기,
-					| 컴파일(오류 요약), 논문 해석(reading.md)을 쓸 수 있습니다. 권한은 내 계정과 같습니다.
+					| Claude(Code·Desktop·claude.ai)·ChatGPT 가 이 Overleaf 에 바로 붙어 프로젝트 링크로 목차·문단(P 번호)을 읽고
+					| "3.2절 P2 다듬어줘" 처럼 고치고 컴파일할 수 있습니다. 권한은 내 계정과 같습니다.
 
 				if token
 					.alert.alert-success
@@ -30,6 +30,17 @@ block content
 						|   "args": ["-y", "mcp-remote", "#{mcpUrl}", "--header", "Authorization: Bearer #{token}"]
 						| }
 
+				h2.h5.mt-4 claude.ai · ChatGPT 에 연결
+				if publicMcpUrl
+					p
+						| 설정 → 커넥터 → 사용자 지정 커넥터 추가 에 아래 주소를 넣고, 뜨는 화면에서 이 계정으로 허용합니다
+						| (허용 화면은 Tailscale 이 켜진 컴퓨터에서 열립니다).
+					pre(style='white-space:pre-wrap;word-break:break-all;user-select:all;background:#f4f5f6;padding:10px;border-radius:6px') #{publicMcpUrl}
+				else
+					p.text-muted 바깥 공개 주소가 아직 설정되지 않았습니다 (관리자: deploy/README.md 의 "claude.ai 커넥터").
+				if apps.length
+					p 연결된 앱: #{apps.join(', ')}
+
 				h2.h5.mt-4 토큰
 				if tokens.length
 					ul
@@ -41,9 +52,9 @@ block content
 					input(name='_csrf' type='hidden' value=csrfToken)
 					input.form-control.d-inline-block.me-2(name='label' type='text' maxlength='60' placeholder='이름 (예: 내 맥북)' style='width:220px')
 					button.btn.btn-primary(type='submit') 새 토큰 만들기
-				if tokens.length
+				if tokens.length || apps.length
 					form.d-inline.ms-2(action='/paper/mcp/revoke' method='POST')
 						input(name='_csrf' type='hidden' value=csrfToken)
-						button.btn.btn-danger-ghost(type='submit') 모든 토큰 지우기
+						button.btn.btn-danger-ghost(type='submit') 모든 토큰·연결 끊기
 				p.text-muted.mt-3.small
 					| MCP 주소: #{mcpUrl}

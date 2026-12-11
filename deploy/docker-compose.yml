@@ -43,6 +43,20 @@ services:
       GIT_SERVICE_URL: http://git-service:3090
       GIT_SERVICE_TOKEN: ${SERVICE_TOKEN}
       PAPER_GIT_MAX_FILE_MB: ${PAPER_GIT_MAX_FILE_MB:-20}
+      # claude.ai·ChatGPT 에 넣을 공개 MCP 주소 (토큰 화면에 보인다, ./mcp-tunnel.sh url)
+      PAPER_MCP_PUBLIC_URL: ${PAPER_MCP_PUBLIC_URL:-}
+
+  # 바깥 관문: claude.ai·ChatGPT 커넥터용으로 /mcp 와 OAuth 주소만 넘긴다 (mcp-edge/nginx.conf).
+  # 이 컴퓨터(127.0.0.1)에만 열리고, 인터넷 공개는 Cloudflare 터널(./mcp-tunnel.sh)이 따로 한다
+  mcp-edge:
+    image: nginx:1.27-alpine
+    restart: always
+    depends_on:
+      - overleaf
+    ports:
+      - "127.0.0.1:${PAPER_MCP_EDGE_PORT:-8780}:8780"
+    volumes:
+      - ./mcp-edge/nginx.conf:/etc/nginx/nginx.conf:ro
 
   mongo:
     image: mongo:8.0

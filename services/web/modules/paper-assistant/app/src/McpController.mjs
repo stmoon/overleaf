@@ -1,6 +1,9 @@
-// Claude(Claude Code·Claude Desktop)가 이 Overleaf 에 바로 붙는 MCP 서버 (Streamable HTTP, JSON 응답).
-//  - 주소: POST /mcp, 인증: Authorization: Bearer <토큰> (토큰은 /paper/mcp 에서 만든다)
-//  - 도구: 프로젝트 목록, 파일 목록·읽기·쓰기·고치기, 컴파일(오류 요약), 해석 파일(reading.md) 보기
+// Claude·ChatGPT 가 이 Overleaf 에 바로 붙는 MCP 서버 (Streamable HTTP, JSON 응답).
+//  - 주소: POST /mcp
+//  - 인증: Authorization: Bearer <토큰>
+//      · olmcp_… 개인 토큰 (/paper/mcp 에서 만든다, Claude Code·Desktop 용)
+//      · OAuth 2.1 접근 토큰 (claude.ai·ChatGPT 커넥터가 McpOAuth.mjs 의 동의 화면을 거쳐 받는다)
+//  - 도구: 링크 → 프로젝트, 목차(절 번호·P 번호), 문단 읽기·바꾸기(원문 확인), PDF 쪽 → 문단, 파일 읽기·쓰기, 컴파일
 //  - 권한은 그 토큰 주인의 Overleaf 권한과 같다 (읽기 전용 프로젝트는 쓰기 도구가 거절된다)
 import Crypto from 'node:crypto'
 import Path from 'node:path'
@@ -15,6 +18,8 @@ import DocumentUpdaterHandler from '../../../../app/src/Features/DocumentUpdater
 import EditorController from '../../../../app/src/Features/Editor/EditorController.mjs'
 import CompileManager from '../../../../app/src/Features/Compile/CompileManager.mjs'
 import HistoryManager from '../../../../app/src/Features/History/HistoryManager.mjs'
+import { buildOutline, normalizeSectionRef, paragraphsInSection } from './PaperOutline.mjs'
+import { connectedApps, oauthUserForToken, publicBase, revokeUserGrants } from './McpOAuth.mjs'
 
 const SOURCE = 'paper-mcp'
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -39,9 +44,18 @@ export async function createToken(userId, label) {
 }
 
 async function userForToken(token) {
-  if (!token || !token.startsWith('olmcp_')) return null
+  if (!token) return null
+  if (token.startsWith('olmcp_at_')) return await oauthUserForToken(token)
+  if (!token.startsWith('olmcp_')) return null
   const user = await db.users.findOne({ 'paperMcpTokens.hash': hash(token) }, { projection: { _id: 1 } })
   return user ? user._id.toString() : null
+}
+
+/** 프로젝트 id 또는 링크(https://…/project/<id>…) → id */
+export function projectIdOf(value) {
+  const s = String(value ?? '').trim()
+  const m = s.match(/\/project\/([0-9a-f]{24})(?:[/?#]|$)/i) || s.match(/^([0-9a-f]{24})$/i)
+  return m ? m[1].toLowerCase() : s
 }
 
 // ---- 도구 ----
@@ -115,10 +129,89 @@ export function summarizeLog(log) {
   return { errors: [...new Set(errors)].slice(0, 30), warnings: [...new Set(warnings)].slice(0, 30) }
 }
 
-const pid = { type: 'string', description: 'Overleaf 프로젝트 id (list_projects 에서 얻는다)' }
+const pid = {
+  type: 'string',
+  description: 'Overleaf 프로젝트 id 또는 프로젝트 링크 (https://…/project/<id>). 사용자가 붙인 링크를 그대로 넣어도 된다',
+}
+const paraAddr = {
+  section: { type: 'string', description: '절 번호 (예: "3.2", "A") 또는 절 제목. get_outline 의 section' },
+  p: {
+    type: 'integer',
+    description:
+      '문단 번호 P. 편집기 문단 왼쪽에 보이는 P 번호(파일마다 1부터)와 같다. section 과 함께 주면: 그 절 안에 그 P 번호 문단이 있으면 그것, 없으면 절 안 몇째 문단',
+  },
+  local: { type: 'integer', description: '절 안에서 몇째 문단 (1부터). section 과 함께' },
+  file: { type: 'string', description: '파일 경로 (예: main.tex). 글 파일이 여럿일 때 P 번호만으로 찾으면 필요' },
+}
 const fpath = { type: 'string', description: '프로젝트 안 파일 경로, 예: main.tex, sections/intro.tex' }
 
 export const TOOLS = [
+  {
+    name: 'resolve_project_url',
+    description:
+      '사용자가 붙인 Overleaf 프로젝트 링크로 프로젝트를 찾는다: id, 이름, 내 권한(읽기/편집), 루트 문서. 링크를 받으면 가장 먼저 부른다.',
+    inputSchema: {
+      type: 'object',
+      properties: { url: { type: 'string', description: 'Overleaf 프로젝트 링크 또는 id' } },
+      required: ['url'],
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'get_outline',
+    description:
+      '논문 목차: 절 번호(1, 3.2, A)·제목과, 문단마다 P 번호(편집기에 보이는 번호, 파일마다 1부터)·절 안 번호·줄 범위·첫머리. ' +
+      '\\input·\\include 파일도 그 자리에서 따라간다. "3.2절 P2" "P5" 같은 지시를 문단으로 바꿀 때 쓴다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: pid,
+        section: { type: 'string', description: '이 절(하위 절 포함)만 보기 (선택)' },
+      },
+      required: ['project_id'],
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'read_paragraph',
+    description:
+      '문단 하나를 읽는다: {section, p} / {section, local} / {p (+file)} 로 지정. 원문(LaTeX 그대로)과 위치(파일, P 번호, 절, 줄)를 준다. ' +
+      '고치기 전에 반드시 읽고, 받은 text 를 replace_paragraph 의 original 로 그대로 넘긴다.',
+    inputSchema: { type: 'object', properties: { project_id: pid, ...paraAddr }, required: ['project_id'] },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'replace_paragraph',
+    description:
+      '문단 하나를 새 글로 바꾼다 (그 문단 범위만 바뀌고, 열린 편집기에 바로 보인다). original 에는 read_paragraph 가 준 text 를 그대로 넣는다: ' +
+      '그사이 누가 그 문단을 고쳤으면 바꾸지 않고 거절한다(다시 읽고 고칠 것). LaTeX 명령·\\cite·\\ref·수식은 지킨다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: pid,
+        ...paraAddr,
+        original: { type: 'string', description: 'read_paragraph 로 받은 지금 문단 글 (확인용)' },
+        new_text: { type: 'string', description: '바꿀 문단 글 (LaTeX). 빈 줄을 넣으면 문단이 나뉜다' },
+      },
+      required: ['project_id', 'original', 'new_text'],
+    },
+  },
+  {
+    name: 'locate_pdf',
+    description:
+      'PDF 쪽 번호로 그 쪽에 있는 문단들을 읽는 순서대로 찾는다 (컴파일 후 SyncTeX). 각 문단의 파일·P 번호·절·줄을 준다. ' +
+      '"5페이지 둘째 문단" → locate_pdf(page=5) 의 2번째. y(쪽 위에서부터 pt, 0~842)를 주면 그 높이의 문단도 따로 알려 준다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: pid,
+        page: { type: 'integer', description: 'PDF 쪽 번호 (1부터)' },
+        y: { type: 'number', description: '쪽 위에서부터의 높이 (pt, 선택)' },
+      },
+      required: ['project_id', 'page'],
+    },
+    annotations: { readOnlyHint: true },
+  },
   {
     name: 'list_projects',
     description: '내가 볼 수 있는 Overleaf 프로젝트 목록 (id, 이름, 권한, 마지막 수정).',
@@ -186,9 +279,225 @@ export const TOOLS = [
   },
 ]
 
+// ---- 문단 주소 (절 번호·P 번호) ----
+
+const norm = t => String(t ?? '').replace(/\s+/g, ' ').trim()
+
+async function projectOutline(projectId) {
+  const project = await ProjectGetter.promises.getProject(projectId, { rootFolder: 1, rootDoc_id: 1, name: 1 })
+  const { docs: entities } = ProjectEntityHandler.getAllEntitiesFromProject(project)
+  const all = await docsOf(projectId)
+  const docs = {}
+  for (const [path, doc] of Object.entries(all)) docs[path] = (doc.lines || []).join('\n')
+  const root = entities.find(d => String(d.doc._id) === String(project.rootDoc_id))?.path ?? null
+  const docIds = Object.fromEntries(entities.map(d => [d.path, String(d.doc._id)]))
+  return { project, docs, docIds, root, outline: buildOutline(docs, root) }
+}
+
+const brief = (para, preview = 160) => ({
+  file: para.file.slice(1),
+  p: para.p,
+  section: para.section,
+  sectionTitle: para.sectionTitle,
+  local: para.local,
+  lines: `${para.startLine}-${para.endLine}`,
+  ...(preview ? { preview: norm(para.text).slice(0, preview) } : {}),
+})
+
+/** {section, p, local, file} → 문단 (못 찾으면 ToolError, 무엇으로 찾았는지도) */
+export function findParagraph(outline, { section, p, local, file }) {
+  const fileKey = file ? normPath(file) : null
+  if (section != null && String(section).trim()) {
+    const ref = normalizeSectionRef(section)
+    let index = outline.sections.findIndex(s => s.number != null && s.number.toLowerCase() === ref.toLowerCase())
+    if (index < 0) {
+      const t = ref.toLowerCase()
+      index = outline.sections.findIndex(s => s.title.toLowerCase() === t)
+      if (index < 0) index = outline.sections.findIndex(s => s.title.toLowerCase().includes(t))
+    }
+    if (index < 0) {
+      const list = outline.sections.map(s => `${s.number ?? '-'} ${s.title}`).join(', ')
+      throw new ToolError(`"${section}" 절이 없습니다. 있는 절: ${list}`)
+    }
+    const inSec = paragraphsInSection(outline, index)
+    if (!inSec.length) throw new ToolError(`${section} 절에 본문 문단이 없습니다`)
+    if (local != null) {
+      const hit = inSec[local - 1]
+      if (!hit) throw new ToolError(`${section} 절에는 문단이 ${inSec.length}개뿐입니다`)
+      return { para: hit, by: `${section} 절의 ${local}째 문단` }
+    }
+    if (p != null) {
+      const label = inSec.find(x => x.p === p && (!fileKey || x.file === fileKey))
+      if (label) return { para: label, by: `${section} 절 안의 편집기 번호 P${p}` }
+      const hit = inSec[p - 1]
+      if (hit) return { para: hit, by: `${section} 절의 ${p}째 문단 (편집기 번호는 P${hit.p})` }
+      throw new ToolError(`${section} 절에는 문단이 ${inSec.length}개뿐입니다 (P${p} 없음)`)
+    }
+    return { para: inSec[0], by: `${section} 절의 첫 문단` }
+  }
+  if (p == null) throw new ToolError('section 또는 p 가 필요합니다')
+  let candidates = outline.paragraphs.filter(x => x.p === p)
+  if (fileKey) candidates = candidates.filter(x => x.file === fileKey)
+  else {
+    const proseFiles = [...new Set(outline.paragraphs.map(x => x.file))]
+    if (proseFiles.length > 1) {
+      // 파일이 여럿이면 루트 문서 먼저 (편집기에 보통 열려 있는 파일)
+      const rootHit = candidates.find(x => x.file === outline.files[0])
+      if (rootHit && candidates.length === 1) return { para: rootHit, by: `${rootHit.file.slice(1)} 의 P${p}` }
+      if (candidates.length > 1) {
+        throw new ToolError(
+          `P${p} 가 여러 파일에 있습니다: ${candidates.map(x => x.file.slice(1)).join(', ')}. file 이나 section 을 함께 주세요`
+        )
+      }
+    }
+  }
+  if (!candidates.length) throw new ToolError(`P${p} 문단이 없습니다${fileKey ? ` (${fileKey.slice(1)})` : ''}`)
+  return { para: candidates[0], by: `${candidates[0].file.slice(1)} 의 P${p}` }
+}
+
+/** PDF 쪽 위 점들 → SyncTeX 원고 위치 */
+async function syncPoints(projectId, userId, build, clsiServerId, page, points) {
+  const out = new Array(points.length).fill(null)
+  let next = 0
+  const worker = async () => {
+    while (next < points.length) {
+      const i = next++
+      const [h, v] = points[i]
+      try {
+        const body = await CompileManager.promises.syncTeX(projectId, userId, {
+          direction: 'pdf',
+          compileFromClsiCache: false,
+          validatedOptions: { page, h, v, buildId: build },
+          clsiServerId,
+        })
+        const c = body?.code?.[0]
+        if (c?.file && c.line) out[i] = { file: `/${String(c.file).replace(/^(\.\/)+/, '')}`, line: Number(c.line), v }
+      } catch {}
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker))
+  return out
+}
+
 const text = t => ({ content: [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }] })
 
 const handlers = {
+  async resolve_project_url(userId, { url }) {
+    const projectId = projectIdOf(url)
+    if (!ObjectId.isValid(projectId) || projectId.length !== 24) {
+      throw new ToolError('링크에서 프로젝트 id 를 찾지 못했습니다 (…/project/<24자리 id> 모양이어야 합니다)')
+    }
+    await ensureRead(userId, projectId)
+    const canWrite = await AuthorizationManager.promises.canUserWriteProjectContent(userId, projectId, null)
+    const project = await ProjectGetter.promises.getProject(projectId, { rootFolder: 1, rootDoc_id: 1, name: 1 })
+    const { docs } = ProjectEntityHandler.getAllEntitiesFromProject(project)
+    const root = docs.find(d => String(d.doc._id) === String(project.rootDoc_id))
+    return text({
+      project_id: projectId,
+      name: project.name,
+      access: canWrite ? '편집' : '읽기',
+      rootDoc: root?.path?.replace(/^\//, '') || null,
+      next: '목차는 get_outline, 문단은 read_paragraph 로',
+    })
+  },
+
+  async get_outline(userId, { project_id: projectId, section }) {
+    await ensureRead(userId, projectId)
+    const { outline, project, root } = await projectOutline(projectId)
+    let paragraphs = outline.paragraphs
+    let sections = outline.sections
+    if (section) {
+      const { para } = findParagraph(outline, { section })
+      const index = para.sectionIndex
+      paragraphs = paragraphsInSection(outline, index)
+      const stop = outline.sections.findIndex((s, i) => i > index && s.level <= outline.sections[index].level)
+      sections = outline.sections.slice(index, stop < 0 ? undefined : stop)
+    }
+    return text({
+      name: project.name,
+      rootDoc: root?.slice(1) ?? null,
+      files: outline.files.map(f => f.slice(1)),
+      note: 'p 는 편집기에 보이는 문단 번호(파일마다 1부터), local 은 절 안 순서, lines 는 파일 줄 범위',
+      sections: sections.map(s => ({ section: s.number, title: s.title, file: s.file.slice(1), line: s.line })),
+      paragraphs: paragraphs.map(x => brief(x, 100)),
+    })
+  },
+
+  async read_paragraph(userId, args) {
+    await ensureRead(userId, args.project_id)
+    const { outline } = await projectOutline(args.project_id)
+    const { para, by } = findParagraph(outline, args)
+    return text({ ...brief(para, 0), found: by, text: para.text })
+  },
+
+  async replace_paragraph(userId, args) {
+    const { project_id: projectId, original, new_text: next } = args
+    await ensureWrite(userId, projectId)
+    if (typeof original !== 'string' || typeof next !== 'string') throw new ToolError('original, new_text 가 필요합니다')
+    if (!next.trim()) throw new ToolError('new_text 가 비었습니다 (문단을 지우려면 edit_file 을 쓰세요)')
+    const { outline, docIds } = await projectOutline(projectId)
+    const { para, by } = findParagraph(outline, args)
+    const docId = docIds[para.file]
+    if (!docId) throw new ToolError(`문서를 찾지 못했습니다: ${para.file}`)
+    // 쓰기 직전에 편집 중인 최신 글(document-updater)을 다시 읽어 원문이 그대로인지 본다
+    const live = await DocumentUpdaterHandler.promises.getDocument(projectId, docId, -1)
+    const cur = (live.lines || []).join('\n')
+    const fresh = buildOutline({ [para.file]: cur }, para.file)
+    const again = fresh.paragraphs.find(x => x.file === para.file && x.p === para.p)
+    if (!again || norm(again.text) !== norm(para.text) || norm(para.text) !== norm(original)) {
+      throw new ToolError(
+        `그 문단이 그사이 바뀌었거나 original 이 지금 글과 다릅니다 (${by}). read_paragraph 로 다시 읽고 고쳐 주세요. 바꾸지 않았습니다.`
+      )
+    }
+    const updated = cur.slice(0, again.from) + next + cur.slice(again.to)
+    const check = await DocumentUpdaterHandler.promises.getDocument(projectId, docId, -1)
+    if (check.version !== live.version) {
+      throw new ToolError('확인하는 동안 문서가 바뀌었습니다. read_paragraph 로 다시 읽고 고쳐 주세요. 바꾸지 않았습니다.')
+    }
+    await DocumentUpdaterHandler.promises.setDocument(projectId, docId, userId, updated.split('\n'), SOURCE)
+    return text({
+      ok: true,
+      changed: `${by} (${para.file.slice(1)} 줄 ${again.startLine}-${again.endLine})`,
+      next: '확인하려면 read_paragraph, 오류는 compile',
+    })
+  },
+
+  async locate_pdf(userId, { project_id: projectId, page, y }) {
+    await ensureRead(userId, projectId)
+    const pageNo = Number(page)
+    if (!Number.isInteger(pageNo) || pageNo < 1) throw new ToolError('page 는 1 이상의 정수입니다')
+    const result = await CompileManager.promises.compile(projectId, userId, {})
+    const pdf = (result.outputFiles || []).find(f => f.path === 'output.pdf')
+    if (!pdf) throw new ToolError(`컴파일에 실패해 PDF 가 없습니다 (${result.status}). compile 로 오류를 보세요`)
+    const { outline } = await projectOutline(projectId)
+    // 왼쪽 단·오른쪽 단을 위에서 아래로 훑는다 (한 단 논문이면 두 줄이 같은 곳을 가리킨다)
+    const points = []
+    for (const h of [170, 440]) for (let v = 40; v <= 800; v += 16) points.push([h, v])
+    if (y != null) points.push([170, Number(y)], [440, Number(y)])
+    const hits = await syncPoints(projectId, userId, pdf.build, result.clsiServerId, pageNo, points)
+    const paraOf = hit => hit && outline.paragraphs.find(x => x.file === hit.file && hit.line >= x.startLine && hit.line <= x.endLine)
+    const order = []
+    const seenParas = new Set()
+    hits.slice(0, y != null ? -2 : undefined).forEach(hit => {
+      const para = paraOf(hit)
+      if (para && !seenParas.has(para)) {
+        seenParas.add(para)
+        order.push({ ...brief(para, 120), top: hit.v })
+      }
+    })
+    if (!hits.some(Boolean)) throw new ToolError(`${pageNo}쪽에서 원고 위치를 찾지 못했습니다 (쪽 번호가 PDF 범위 안인지 보세요)`)
+    const out = {
+      page: pageNo,
+      note: '읽는 순서(왼쪽 단 위→아래, 다음 오른쪽 단). 쪽 맨 위 문단은 앞쪽에서 이어진 것일 수 있다',
+      paragraphs: order.map((x, i) => ({ order: i + 1, ...x })),
+    }
+    if (y != null) {
+      const at = hits.slice(-2).map(paraOf).find(Boolean)
+      out.atY = at ? brief(at, 120) : null
+    }
+    return text(out)
+  },
+
   async list_projects(userId) {
     const all = await ProjectGetter.promises.findAllUsersProjects(userId, 'name lastUpdated archived trashed')
     const access = {
@@ -300,6 +609,19 @@ const handlers = {
 
 // ---- JSON-RPC ----
 
+// 논문·문서 작성 보조: 사용자는 링크와 "3.2절 P2", "P5", "5페이지 둘째 문단" 같은 말로 문단을 가리킨다
+export const INSTRUCTIONS = [
+  '이 서버는 Overleaf 의 논문·보고서 원고(LaTeX/Markdown)를 읽고 다듬는 글쓰기 보조용이다.',
+  '순서: (1) 사용자가 붙인 링크를 resolve_project_url 에 넣어 프로젝트와 권한을 확인한다 (project_id 자리에 링크를 그대로 넣어도 된다).',
+  '(2) get_outline 으로 절 번호(3.2)와 문단 번호(P)를 본다. P 는 편집기 문단 왼쪽에 보이는 번호이고 파일마다 1부터 센다.',
+  '"3.2절 P2" 는 read_paragraph(section="3.2", p=2), "P5" 는 read_paragraph(p=5), "5페이지 둘째 문단" 은 locate_pdf(page=5) 의 2번째 문단이다.',
+  '(3) read_paragraph 로 원문을 읽는다. (4) 고칠 때는 replace_paragraph 에 읽은 text 를 original 로 그대로 넘기고 new_text 에 새 문단을 넣는다.',
+  '그 문단만 바뀐다. 그사이 사람이 고쳤으면 거절되니 다시 읽고 고친다.',
+  '(5) 고친 뒤 compile 로 LaTeX 오류가 없는지 본다.',
+  '고칠 때 지킬 것: \\cite·\\ref·\\label·수식($…$)·LaTeX 명령은 그대로 둔다. 뜻·주장·수치를 바꾸지 않는다. 바꾸기 전에 무엇을 왜 바꾸는지 짧게 보여 주고, 사용자가 확인만 원하면 고치지 않는다.',
+  '여러 곳을 크게 고칠 때만 read_file·edit_file·write_file 을 쓴다.',
+].join('\n')
+
 async function handleMessage(userId, msg) {
   const { id, method, params } = msg || {}
   const reply = result => ({ jsonrpc: '2.0', id, result })
@@ -312,9 +634,7 @@ async function handleMessage(userId, msg) {
         protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'overleaf', title: 'Overleaf (논문)', version: '1.0.0' },
-        instructions:
-          '이 Overleaf 서버의 논문 프로젝트를 읽고 고치고 컴파일한다. 먼저 list_projects 로 project_id 를 얻는다. ' +
-          '고칠 때는 read_file 로 최신 내용을 본 뒤 edit_file 을 쓴다. 고친 뒤 compile 로 오류를 확인한다.',
+        instructions: INSTRUCTIONS,
       })
     case 'ping':
       return reply({})
@@ -324,7 +644,10 @@ async function handleMessage(userId, msg) {
       const fn = handlers[params?.name]
       if (!fn) return fail(-32602, `없는 도구: ${params?.name}`)
       try {
-        return reply(await fn(userId, params.arguments || {}))
+        const args = { ...(params.arguments || {}) }
+        // project_id 자리에 링크를 넣어도 된다
+        if (args.project_id != null) args.project_id = projectIdOf(args.project_id)
+        return reply(await fn(userId, args))
       } catch (err) {
         if (!(err instanceof ToolError)) logger.warn({ err, tool: params.name }, 'paper-mcp: tool failed')
         return reply({ content: [{ type: 'text', text: err instanceof ToolError ? err.message : `실패: ${err.message}` }], isError: true })
@@ -338,7 +661,8 @@ async function handleMessage(userId, msg) {
 async function mcp(req, res) {
   const userId = await userForToken(req.token)
   if (!userId) {
-    res.set('WWW-Authenticate', 'Bearer')
+    // OAuth 커넥터(claude.ai·ChatGPT)는 이 주소에서 인증 서버를 찾는다
+    res.set('WWW-Authenticate', `Bearer resource_metadata="${publicBase(req)}/.well-known/oauth-protected-resource"`)
     return res.status(401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: '토큰이 없거나 잘못되었습니다' } })
   }
   const body = req.body
@@ -363,6 +687,8 @@ async function tokenPage(req, res, token = null) {
   res.render(Path.join(import.meta.dirname, '../views/mcp'), {
     title: 'Claude 연결 (MCP)',
     mcpUrl: `${Settings.siteUrl}/mcp`,
+    publicMcpUrl: process.env.PAPER_MCP_PUBLIC_URL ? `${process.env.PAPER_MCP_PUBLIC_URL.replace(/\/$/, '')}/mcp` : null,
+    apps: await connectedApps(userId).catch(() => []),
     token,
     tokens: (user?.paperMcpTokens || []).map(t => ({ label: t.label, createdAt: t.createdAt })),
   })
@@ -377,6 +703,7 @@ async function newToken(req, res) {
 async function revokeTokens(req, res) {
   const userId = SessionManager.getLoggedInUserId(req.session)
   await db.users.updateOne({ _id: new ObjectId(userId) }, { $unset: { paperMcpTokens: 1 } })
+  await revokeUserGrants(userId)
   res.redirect('/paper/mcp')
 }
 
