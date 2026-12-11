@@ -20,7 +20,7 @@ export const READING_PATH = '/reading.md'
 export const MARKER = '<!-- paper-reading'
 // 번역 방식이 바뀌면 올린다 (ai-gateway lib/prep.js TR_VERSION 과 같게).
 // 머리말의 "번역 vN" 이 이보다 낮은 파일의 문장 번역은 버리고 새 방식으로 다시 만든다 (단어 뜻은 둔다)
-export const TR_VERSION = 2
+export const TR_VERSION = 3
 const VERSION_RE = /번역 v(\d+)/
 
 const HEADER = [

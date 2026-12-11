@@ -21,7 +21,7 @@ const JSON_ONLY =
   '\nReply with the JSON object only: no code fences, no text before or after it.'
 
 // 번역 방식이 바뀌면 올린다: 예전 방식의 번역은 버리고 다시 만든다 (web ReadingNotes.mjs TR_VERSION 과 같게)
-export const TR_VERSION = 2
+export const TR_VERSION = 3
 
 // 번역 문체: 직역이 아니라 한국 연구자가 한 번 읽고 알아듣는 글 (미리 번역·즉석 번역이 함께 쓴다)
 export const KO_STYLE =
