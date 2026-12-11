@@ -177,6 +177,10 @@ function emptyData() {
 
 export function createPrepStore(dir) {
   const file = id => Path.join(dir, `${id}.json`)
+  // 같은 프로젝트의 저장은 한 줄로 세운다: 동시에 묻는 묶음(PARALLEL)이 진행 상황을 함께 저장해도
+  // 임시 파일을 서로 옮겨 가 ENOENT 가 나지 않게. 임시 파일 이름도 저장마다 다르게 둔다.
+  const queues = new Map()
+  let seq = 0
   return {
     async read(id) {
       try {
@@ -194,11 +198,28 @@ export function createPrepStore(dir) {
         return emptyData()
       }
     },
-    async write(id, data) {
-      await fs.mkdir(dir, { recursive: true })
-      const tmp = `${file(id)}.${process.pid}.tmp`
-      await fs.writeFile(tmp, JSON.stringify(data))
-      await fs.rename(tmp, file(id))
+    write(id, data) {
+      // 부른 순간의 내용을 저장한다 (기다리는 동안 data 가 바뀌어도 순서대로 쌓인다)
+      const json = JSON.stringify(data)
+      const tmp = `${file(id)}.${process.pid}.${++seq}.tmp`
+      const prev = queues.get(id) || Promise.resolve()
+      const next = prev
+        .catch(() => {})
+        .then(async () => {
+          await fs.mkdir(dir, { recursive: true })
+          try {
+            await fs.writeFile(tmp, json)
+            await fs.rename(tmp, file(id))
+          } catch (err) {
+            await fs.unlink(tmp).catch(() => {})
+            throw err
+          }
+        })
+      queues.set(id, next)
+      next.finally(() => {
+        if (queues.get(id) === next) queues.delete(id)
+      }).catch(() => {})
+      return next
     },
   }
 }

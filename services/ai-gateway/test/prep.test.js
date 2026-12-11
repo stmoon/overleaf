@@ -142,6 +142,27 @@ describe('문장 번역 + 어려운 단어', () => {
   })
 })
 
+describe('저장 동시성', () => {
+  it('같은 프로젝트를 동시에 여러 번 저장해도 ENOENT 없이 마지막 내용이 남는다', async () => {
+    const dir = await fs.mkdtemp(Path.join(os.tmpdir(), 'prep-race-'))
+    const store = createPrepStore(dir)
+    const data = { status: 'running', done: 0, words: {}, sentences: {} }
+    const writes = []
+    for (let i = 1; i <= 30; i++) {
+      data.done = i
+      writes.push(store.write('p1', data))
+    }
+    data.status = 'done'
+    writes.push(store.write('p1', data))
+    await Promise.all(writes)
+    const d = await store.read('p1')
+    assert.equal(d.done, 30)
+    assert.equal(d.status, 'done')
+    const left = (await fs.readdir(dir)).filter(f => f.endsWith('.tmp'))
+    assert.deepEqual(left, [])
+  })
+})
+
 describe('해석 파일에 옮긴 뒤 정리(keep)', () => {
   it('keeps only listed words and sentences', async () => {
     const prep = createPrep({ store: await tmpStore(), ask: fakeAsk([]), logger: { error() {} } })
