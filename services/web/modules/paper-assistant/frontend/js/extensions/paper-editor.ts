@@ -10,6 +10,7 @@ import { paperVisual } from './paper-visual'
 import { sentenceLine } from './sentence-line'
 import { gitChanges } from './git-changes'
 import { paragraphNumbers } from './paragraph-numbers'
+import { EDITOR_SELECT_EVENT, EditorSelectDetail } from '../util/paragraph-numbers'
 import { hideTip, showTip, tipShown } from '../util/hover-tip'
 import { LETTER, paragraphAt } from '../util/prep-text'
 import { sourceParagraphs } from '../util/source-index'
@@ -195,6 +196,14 @@ function bridgePlugin(docName: string | null) {
       update(update: ViewUpdate) {
         if (update.selectionSet || update.docChanged) {
           editorBridge.changed()
+        }
+        // 사람이 커서를 옮기거나 글을 고르면 PDF 도 그 문장으로 (프로그램이 옮긴 선택은 빼서 서로 되먹지 않게)
+        if (update.selectionSet && !update.docChanged && update.transactions.some(tr => tr.isUserEvent('select'))) {
+          window.dispatchEvent(
+            new CustomEvent<EditorSelectDetail>(EDITOR_SELECT_EVENT, {
+              detail: { pos: update.state.selection.main.head },
+            })
+          )
         }
         if (update.focusChanged && update.view.hasFocus) {
           editorBridge.setView(update.view, docName)

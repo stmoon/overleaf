@@ -3,7 +3,7 @@
 //  - 번호를 누르면 편집기와 PDF 가 함께 그 문단으로 간다
 //  - Ctrl+Alt+P 로 보이기·숨기기 (브라우저에 기억)
 import { useEffect } from 'react'
-import { Text } from '@codemirror/state'
+import { EditorSelection, Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { editorBridge } from './editor-bridge'
 import { sourceParagraphs } from './source-index'
@@ -15,6 +15,18 @@ export type ParaGotoDetail = { n: number; origin: 'editor' | 'pdf' | 'panel' }
 export function paragraphNumber(doc: Text, from: number) {
   const i = sourceParagraphs(doc).findIndex(p => p.from === from)
   return i < 0 ? null : i + 1
+}
+
+/** 편집기에서 사람이 커서를 옮기거나 글을 고르면 (PDF 를 그 문장으로 옮긴다) */
+export const EDITOR_SELECT_EVENT = 'paper:editor-select'
+export type EditorSelectDetail = { pos: number }
+
+/** 편집기를 그 범위가 화면 한가운데 오도록 (긴 범위는 앞머리가 가운데) */
+export function centerOn(from: number, to: number = from) {
+  const view = editorBridge.getView()
+  const lines = view ? view.state.doc.lineAt(to).number - view.state.doc.lineAt(from).number : 0
+  const range = lines > 6 ? EditorSelection.cursor(from) : EditorSelection.range(from, to)
+  return EditorView.scrollIntoView(range, { y: 'center' })
 }
 
 /** 번호 → 문단 */
@@ -30,7 +42,7 @@ export function gotoParagraph(n: number, origin: ParaGotoDetail['origin']) {
     if (p) {
       view.dispatch({
         selection: { anchor: p.from },
-        effects: EditorView.scrollIntoView(p.from, { y: 'start', yMargin: 60 }),
+        effects: centerOn(p.from, p.to),
       })
     }
   }

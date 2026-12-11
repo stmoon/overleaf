@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLayoutContext } from '@/shared/context/layout-context'
 import { editorBridge } from '../util/editor-bridge'
 import { useActivePane } from '../util/active-pane'
-import { gotoParagraph, useParagraphNumbersToggle } from '../util/paragraph-numbers'
+import { centerOn, gotoParagraph, useParagraphNumbersToggle } from '../util/paragraph-numbers'
 import { onPrepChange, prepStatus, sentencePrep, translationOf } from '../util/prep-client'
 import { paragraphAt, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
@@ -289,7 +289,7 @@ export default function ReadingPanel() {
       if (view) {
         view.dispatch({
           selection: { anchor: sentence.from },
-          scrollIntoView: true,
+          effects: centerOn(sentence.from, sentence.to),
         })
       }
     }
@@ -337,7 +337,7 @@ export default function ReadingPanel() {
   function goTo(from: number, to: number) {
     const v = editorBridge.getView()
     if (!v) return
-    v.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+    v.dispatch({ selection: { anchor: from, head: to }, effects: centerOn(from, to) })
     v.focus()
   }
 

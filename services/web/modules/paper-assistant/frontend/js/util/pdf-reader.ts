@@ -21,6 +21,8 @@ import {
   setPdfPicker,
 } from './comment-store'
 import {
+  EDITOR_SELECT_EVENT,
+  EditorSelectDetail,
   gotoParagraph,
   onParagraphNumbers,
   PARA_GOTO_EVENT,
@@ -110,6 +112,7 @@ export class PdfReader {
     this.offComments = onComments(() => this.paintComments())
     this.offNumbers = onParagraphNumbers(() => this.paintNumbers())
     window.addEventListener(PARA_GOTO_EVENT, this.onParaGoto)
+    window.addEventListener(EDITOR_SELECT_EVENT, this.onEditorSelect)
     setPdfPicker(kind => this.pick(kind))
     if (wrapper.viewer.pdfDocument) this.onPagesInit()
   }
@@ -133,6 +136,8 @@ export class PdfReader {
     this.offComments()
     this.offNumbers()
     window.removeEventListener(PARA_GOTO_EVENT, this.onParaGoto)
+    window.removeEventListener(EDITOR_SELECT_EVENT, this.onEditorSelect)
+    if (this.followTimer != null) window.clearTimeout(this.followTimer)
     setPdfPicker(null)
     this.wrapper.container
       .querySelectorAll('.paper-comment-layer, .paper-pnum-layer, .paper-flash-layer')
@@ -493,6 +498,50 @@ export class PdfReader {
     if (spot) this.reveal({ ...spot, tries: 0 })
   }
 
+  // ---- 편집기 선택 → PDF 같은 문장으로 ----
+  followTimer: number | null = null
+  followed: string | null = null
+
+  onEditorSelect = (e: Event) => {
+    const { pos } = (e as CustomEvent<EditorSelectDetail>).detail
+    if (this.followTimer != null) window.clearTimeout(this.followTimer)
+    // 끌어서 고르거나 화살표를 누르는 동안은 기다렸다가 멈춘 곳으로
+    this.followTimer = window.setTimeout(() => {
+      this.followTimer = null
+      this.follow(pos)
+    }, 250)
+  }
+
+  /** 편집기 위치의 문장을 PDF 에서 찾아 한가운데로 옮기고 칠한다 */
+  follow(pos: number) {
+    const view = editorBridge.getView()
+    const index = this.index
+    if (!view || !index || this.wrapper.container.offsetParent === null) return
+    const paras = sourceParagraphs(view.state.doc)
+    const n = paras.findIndex(p => pos >= p.from && pos <= p.to)
+    if (n < 0) return
+    const para = paras[n]
+    const sentence =
+      para.sentences.find(s => pos >= s.from && pos <= s.to) ??
+      para.sentences.find(s => s.from >= pos) ??
+      para.sentences[para.sentences.length - 1]
+    if (!sentence) return
+    // 같은 문장 안에서 커서만 움직이면 그대로 둔다
+    const id = `${view.state.doc.length}:${sentence.from}:${sentence.key}`
+    if (id === this.followed) return
+    this.followed = id
+    const spot = this.paragraphSpots()?.get(n + 1) ?? null
+    const cands = pdfCandidates(index.sentences, sentence.key, pairsCache(index.sentences))
+    // 비슷한 문장이 여럿이면 그 문단 자리(같은 문단이면 뒤쪽)와 가장 가까운 것
+    let target: { from: number; to: number } | null = cands[0] ?? null
+    if (spot && cands.length > 1) {
+      const dist = (c: PdfSentence) => (c.from >= spot.from ? c.from - spot.from : (spot.from - c.from) * 4)
+      target = cands.reduce((a, b) => (dist(b) < dist(a) ? b : a))
+    }
+    target = target ?? spot
+    if (target) this.reveal({ from: target.from, to: target.to, tries: 0 })
+  }
+
   /** PDF 를 그 위치로 옮기고 잠깐 칠한다 (쪽이 아직 안 그려졌으면 그 쪽으로 간 뒤 다시) */
   reveal(target: { from: number; to: number; tries: number }) {
     this.pendingGoto = null
@@ -501,9 +550,20 @@ export class PdfReader {
     const c = this.wrapper.container
     const first = this.rectsOf(target.from, target.to)[0]
     if (first?.rects[0]) {
+      // 그 문장(첫 쪽에 걸친 줄들)이 화면 한가운데 오도록. 화면보다 길면 앞머리를 위쪽 1/5 에
       const base = first.page.getBoundingClientRect()
       const box = c.getBoundingClientRect()
-      c.scrollTop += base.top + first.rects[0].top - box.top - box.height * 0.2
+      const top = Math.min(...first.rects.map(r => r.top))
+      const bottom = Math.max(...first.rects.map(r => r.bottom))
+      const left = Math.min(...first.rects.map(r => r.left))
+      const right = Math.max(...first.rects.map(r => r.right))
+      const h = bottom - top
+      const offset = h > box.height * 0.6 ? box.height * 0.2 : (box.height - h) / 2
+      c.scrollTop += base.top + top - box.top - offset
+      // 확대해서 옆으로도 넘치면 가로도 가운데로
+      if (c.scrollWidth > c.clientWidth + 1) {
+        c.scrollLeft += base.left + (left + right) / 2 - box.left - box.width / 2
+      }
       this.flash(target)
       return
     }
