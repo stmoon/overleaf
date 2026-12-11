@@ -351,5 +351,13 @@ describe('Overleaf MCP (OAuth + 문단 도구)', function () {
       expect(out.paragraphs.map(p => `P${p.p}`)).toEqual(['P1', 'P3', 'P4'])
       expect(out.atY.p).toBe(3)
     })
+
+    it('바로 앞 컴파일 1초 안이면 기다렸다 다시 컴파일한다', async function (ctx) {
+      const { tok } = await ctx.getToken()
+      ctx.CompileManager.promises.compile.onFirstCall().resolves({ status: 'too-recently-compiled', outputFiles: [] })
+      const res = await ctx.call(tok.body.access_token, 'locate_pdf', { project_id: PROJECT, page: 1 })
+      expect(res.body.result.isError).toBeUndefined()
+      expect(ctx.CompileManager.promises.compile.callCount).toBe(2)
+    })
   })
 })

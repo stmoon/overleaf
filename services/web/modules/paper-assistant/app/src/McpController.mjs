@@ -355,6 +355,15 @@ export function findParagraph(outline, { section, p, local, file }) {
   return { para: candidates[0], by: `${candidates[0].file.slice(1)} 의 P${p}` }
 }
 
+/** 컴파일 (바로 앞 컴파일 1초 안이면 잠깐 기다렸다 다시) */
+async function compileProject(projectId, userId) {
+  for (let i = 0; ; i++) {
+    const result = await CompileManager.promises.compile(projectId, userId, {})
+    if (result.status !== 'too-recently-compiled' || i >= 3) return result
+    await new Promise(resolve => setTimeout(resolve, 1200))
+  }
+}
+
 /** PDF 쪽 위 점들 → SyncTeX 원고 위치 */
 async function syncPoints(projectId, userId, build, clsiServerId, page, points) {
   const out = new Array(points.length).fill(null)
@@ -466,7 +475,7 @@ const handlers = {
     await ensureRead(userId, projectId)
     const pageNo = Number(page)
     if (!Number.isInteger(pageNo) || pageNo < 1) throw new ToolError('page 는 1 이상의 정수입니다')
-    const result = await CompileManager.promises.compile(projectId, userId, {})
+    const result = await compileProject(projectId, userId)
     const pdf = (result.outputFiles || []).find(f => f.path === 'output.pdf')
     if (!pdf) throw new ToolError(`컴파일에 실패해 PDF 가 없습니다 (${result.status}). compile 로 오류를 보세요`)
     const { outline } = await projectOutline(projectId)
@@ -573,7 +582,7 @@ const handlers = {
 
   async compile(userId, { project_id: projectId, full_log: fullLog }) {
     await ensureRead(userId, projectId)
-    const result = await CompileManager.promises.compile(projectId, userId, {})
+    const result = await compileProject(projectId, userId)
     const files = result.outputFiles || []
     const out = { status: result.status }
     if (result.validationProblems) out.validationProblems = result.validationProblems
