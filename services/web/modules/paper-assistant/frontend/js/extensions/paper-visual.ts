@@ -1,9 +1,10 @@
-// Visual 편집기를 PDF 처럼 (원고에서 직접 그린다. PDF 를 잘라 쓰지 않는다):
+// Visual 편집기를 PDF 처럼 (글·표·수식은 원고에서 직접 그리고, 그림만 컴파일된 PDF 에서 잘라 그린다):
 //  - \cite{a,b}      → [1], [2]          (컴파일 결과 output.aux 의 \bibcite, 없으면 원고에 나온 순서)
 //  - \ref / \eqref   → 8, (8), I, IV-D   (output.aux 의 \newlabel, 모르면 원래 모양)
 //  - 번호 붙는 수식  → 줄마다 오른쪽 (n)  (원고 순서로 세고, \label 이 있으면 aux 번호에 맞춘다)
 //  - table           → HTML 표 (booktabs·\hline·\multicolumn, 캡션 "Table I", 표 아래 글)
-//  - figure          → 원고에 쓰인 그림 파일들 + "Fig. N. 캡션"
+//  - figure          → 컴파일된 PDF 의 그 그림(캡션 포함)을 잘라 고해상도로 (util/pdf-figure.ts)
+//                      PDF 가 없거나 자리를 못 찾으면 원고에 쓰인 그림 파일들 + "Fig. N. 캡션"
 //  - algorithm       → 번호 매긴 줄, if/for/while 들여쓰기, 굵은 키워드
 // 그린 것을 누르면 커서가 들어가 LaTeX 원문을 고칠 수 있다.
 // Overleaf 본체의 visual/paper-visual-hooks.ts 에 함수를 넣어 연결한다.
@@ -15,6 +16,8 @@ import { previewByPathFacet } from '@/features/source-editor/extensions/file-pre
 import { GraphicsWidget } from '@/features/source-editor/extensions/visual/visual-widgets/graphics'
 import { compileInfo, findProjectFile, onCompileInfo, projectFilesVersion } from '../util/compile-info'
 import { LatexContext, matchBrace, readArgs, setLatexHtml } from '../util/latex-html'
+import { figureSyncLines, macroSyncLines } from '../util/figure-crop'
+import { FigureLocation, locateFigure, renderFigure } from '../util/pdf-figure'
 
 // ---- 컴파일 결과(output.aux)의 번호 ----
 
@@ -515,9 +518,159 @@ function graphicsPaths(doc: Text) {
   return m ? [...m[1].matchAll(/\{([^}]*)\}/g)].map(x => x[1]) : []
 }
 
+/** 그림 원문 → 지난번 PDF 에서 잘라낸 크기(pt). 새 컴파일 뒤 다시 그리는 동안 같은 크기로 자리를 잡아 화면이 튀지 않게 한다 */
+const lastCropSize = new Map<string, { w: number; h: number }>()
+/** PDF 1pt 를 화면 몇 px 로 (IEEE 두 단 폭 figure* ≈ 상자 폭, 한 단 그림은 그 절반: PDF 와 같은 비율) */
+const CROP_PX_PER_PT = 1.45
+const figureCleanup = new WeakMap<HTMLElement, () => void>()
+
 class FigureWidget extends PaperBlockWidget {
+  constructor(
+    src: string,
+    number: string,
+    version: string,
+    /** SyncTeX 로 물어볼 줄 (위젯 첫 줄 기준 상대 줄) */
+    readonly syncLines: number[] = figureSyncLines(src)
+  ) {
+    super(src, number, version)
+  }
+
+  eq(other: FigureWidget) {
+    return super.eq(other) && other.syncLines.join(',') === this.syncLines.join(',')
+  }
+
   toDOM(view: EditorView) {
     const el = this.box()
+    const info = compileInfo()
+    const size = info?.file ? lastCropSize.get(this.src) : undefined
+    if (size) el.append(this.cropFrame(el, size))
+    else this.drawFiles(el, view)
+    if (info?.file) this.watch(el, view)
+    return el
+  }
+
+  destroy(dom: HTMLElement) {
+    figureCleanup.get(dom)?.()
+    figureCleanup.delete(dom)
+  }
+
+  /** 잘라낸 PDF 를 담을 틀 (가로세로 비율을 미리 잡는다) */
+  cropFrame(el: HTMLElement, size: { w: number; h: number }) {
+    el.style.padding = '6px 8px'
+    const frame = document.createElement('div')
+    frame.className = 'paper-figure-crop'
+    frame.style.cssText =
+      `margin:0 auto;width:min(100%, ${Math.round(size.w * CROP_PX_PER_PT)}px);` +
+      `aspect-ratio:${size.w.toFixed(2)} / ${size.h.toFixed(2)}`
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'display:block;width:100%;height:100%'
+    frame.append(canvas)
+    return frame
+  }
+
+  /** 화면에 가까워지면 PDF 에서 자리를 찾아 그린다 (못 찾으면 그림 파일 미리보기) */
+  watch(el: HTMLElement, view: EditorView) {
+    let alive = true
+    let ro: ResizeObserver | null = null
+    let timer = 0
+    const io = new IntersectionObserver(
+      entries => {
+        if (!entries.some(e => e.isIntersecting)) return
+        io.disconnect()
+        this.drawCrop(el, view, () => alive).then(
+          r => {
+            if (r && alive) ro = r.observe(() => alive, t => (timer = t))
+          },
+          () => {}
+        )
+      },
+      { root: view.scrollDOM, rootMargin: '600px 0px' }
+    )
+    io.observe(el)
+    figureCleanup.set(el, () => {
+      alive = false
+      io.disconnect()
+      ro?.disconnect()
+      if (timer) window.clearTimeout(timer)
+    })
+  }
+
+  async drawCrop(el: HTMLElement, view: EditorView, alive: () => boolean) {
+    const fail = () => {
+      lastCropSize.delete(this.src)
+      if (!alive() || !el.querySelector('.paper-figure-crop')) return null
+      el.replaceChildren()
+      el.style.padding = '12px 16px'
+      this.drawFiles(el, view)
+      view.requestMeasure()
+      return null
+    }
+    const info = compileInfo()
+    if (!info?.file) return fail()
+    let firstLine: number
+    try {
+      firstLine = view.state.doc.lineAt(view.posAtDOM(el)).number
+    } catch {
+      return fail()
+    }
+    // 캡션 뒤의 \label 이 그림 라벨이다 (앞의 것은 하위 그림일 수 있다). 번호의 하위 글자(3a)는 뗀다
+    const label =
+      (this.src.match(/\\caption\b[\s\S]*?\\label\{([^}]*)\}/) || this.src.match(/\\label\{([^}]*)\}/))?.[1]?.trim() ||
+      null
+    const number = /\\caption\b/.test(this.src) ? this.number.replace(/[a-z]+$/, '') : null
+    let loc: FigureLocation | null = null
+    try {
+      loc = await locateFigure(info, firstLine, this.syncLines, label, number)
+    } catch {
+      loc = null
+    }
+    if (!alive()) return null
+    if (!loc) return fail()
+    const size = { w: loc.crop.x1 - loc.crop.x0, h: loc.crop.y1 - loc.crop.y0 }
+    lastCropSize.set(this.src, size)
+    // 자리 잡아 둔 틀이 있으면 그대로 쓰고 크기만 맞춘다
+    const fresh = this.cropFrame(el, size)
+    let frame = el.querySelector<HTMLElement>('.paper-figure-crop')
+    if (frame) frame.style.cssText = fresh.style.cssText
+    else el.replaceChildren((frame = fresh))
+    view.requestMeasure()
+    const canvas = frame.querySelector('canvas')!
+    const box = frame
+    const pixels = () => {
+      const zoom = parseFloat(getComputedStyle(view.dom).getPropertyValue('--paper-zoom')) || 1
+      const w = Math.max(box.getBoundingClientRect().width, box.offsetWidth * zoom)
+      return Math.ceil(w * (window.devicePixelRatio || 1))
+    }
+    let drawn = pixels()
+    try {
+      await renderFigure(canvas, loc, drawn)
+    } catch {
+      return fail()
+    }
+    const current = loc
+    return {
+      // 확대·창 크기가 바뀌어 더 큰 해상도가 필요하면 다시 그린다
+      observe: (ok: () => boolean, setTimer: (t: number) => void) => {
+        let t = 0
+        const ro = new ResizeObserver(() => {
+          if (t) window.clearTimeout(t)
+          setTimer(
+            (t = window.setTimeout(() => {
+              const need = pixels()
+              if (!ok() || need <= drawn * 1.15) return
+              drawn = need
+              renderFigure(canvas, current, need).catch(() => {})
+            }, 200))
+          )
+        })
+        ro.observe(box)
+        return ro
+      },
+    }
+  }
+
+  /** 원고에 쓰인 그림 파일들 + "Fig. N. 캡션" (PDF 가 없거나 자리를 못 찾을 때) */
+  drawFiles(el: HTMLElement, view: EditorView) {
     const ctx = latexContext(view.state.doc)
     const preview = view.state.facet(previewByPathFacet)
     const prefixes = ['', ...graphicsPaths(view.state.doc)]
@@ -566,11 +719,11 @@ class FigureWidget extends PaperBlockWidget {
     const caption = captionOf(src)
     if (caption) setLatexHtml(text, caption, ctx)
     el.append(c)
-    return el
   }
 
   get estimatedHeight() {
-    return 320
+    const size = lastCropSize.get(this.src)
+    return size ? Math.round(size.h * CROP_PX_PER_PT) + 12 : 320
   }
 }
 
@@ -913,8 +1066,12 @@ function buildLayout(state: EditorState): DecorationSet {
       out.push(Decoration.replace({ block: true, widget: new AppendixWidget(b.title || '') }).range(b.from, b.to))
     } else {
       const number = floatNumber(state.doc, 'figure', b.from, b.src!)
+      const lines = macroSyncLines(state.sliceDoc(b.from, b.to))
       out.push(
-        Decoration.replace({ block: true, widget: new FigureWidget(b.src!, number, version) }).range(b.from, b.to)
+        Decoration.replace({ block: true, widget: new FigureWidget(b.src!, number, version, lines) }).range(
+          b.from,
+          b.to
+        )
       )
     }
   }
