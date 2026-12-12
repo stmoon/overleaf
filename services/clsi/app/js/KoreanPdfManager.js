@@ -93,6 +93,9 @@ export function translateSource(text, translations, { latex, escape = false }) {
 
 const PREAMBLE = /\\(documentclass|usepackage|newcommand|renewcommand|newenvironment|begin\{document\})/
 const HANGUL = /[가-힣]/
+// 제목·저자·소속·머리말 명령: 번역으로 바꾸면 명령째 사라져 첫 쪽이 깨진다 (원문 그대로 둔다)
+const FRONT_MATTER =
+  /\\(title|author|affil|affiliation|address|authoraddress|corresp|thanks|email|institute|date|markboth|markright|IEEEauthorblock[NA]|IEEEauthorrefmark|maketitle)\b/
 // \paperfigure{그림.pdf}{..} 처럼 그림 파일을 받는 명령이 문장으로 잡힌 것 (그림은 번역하지 않는다)
 const IMAGE_ARG = /\{[\w./-]+\.(pdf|png|jpe?g|eps|svg)\}/i
 
@@ -244,8 +247,19 @@ function replacementFor(match, tr, escape) {
   const kept = []
   const keep = s => `\u0001${kept.push(s) - 1}\u0001`
   let text = restoreRefs(body, tr.replace(/\\([&%#_{}$])/g, (_, c) => (c === '$' ? '\\$' : c)), keep)
+  text = keepSourceCommands(body, text, keep)
   text = escapeTex(text).replace(/\u0001(\d+)\u0001/g, (_, i) => kept[Number(i)])
   return `${lead}${text}${labels}${tail}`
+}
+
+// 번역에 원고 명령이 그대로 남은 것(예: \\hyperref[sec:protocol]{부록}): 원고에도 있는 명령이면 명령으로 살린다
+const CMD_IN_TR = /\\([A-Za-z]+)\*?((?:\[[^\]]*\])*)(?:\{([^{}]*)\})?/g
+function keepSourceCommands(source, text, keep) {
+  return text.replace(CMD_IN_TR, (m, name, opts, arg) => {
+    const head = m.slice(0, m.length - (arg != null ? arg.length + 2 : 0))
+    if (!source.includes(head) || !new RegExp(`\\\\${name}(?![A-Za-z])`).test(source)) return m
+    return arg != null ? `${keep(`${head}{`)}${arg}${keep('}')}` : keep(head)
+  })
 }
 
 function replaceIn(text, translations, escape) {
@@ -256,7 +270,7 @@ function replaceIn(text, translations, escape) {
   for (const key of keys) {
     const tr = translations.get(key)
     // 설정 줄이 문장으로 잘못 잡혔거나, 번역에 한글이 없으면(그대로 옮긴 것) 바꾸지 않는다
-    if (PREAMBLE.test(key) || IMAGE_ARG.test(key) || !HANGUL.test(tr)) continue
+    if (PREAMBLE.test(key) || FRONT_MATTER.test(key) || IMAGE_ARG.test(key) || !HANGUL.test(tr)) continue
     const re = new RegExp(key.split(' ').map(escapeRe).join('\\s+'), 'g')
     out = out.replace(re, match => {
       const r = replacementFor(match, tr, escape)
