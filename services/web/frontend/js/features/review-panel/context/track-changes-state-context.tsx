@@ -72,7 +72,8 @@ export const TrackChangesStateProvider: FC<React.PropsWithChildren> = ({
   )
 
   useEffect(() => {
-    setWantTrackChanges(Boolean(trackChangesValue[user.id ?? '__guests__']))
+    // 논문 모드: 변경 추적은 쓰지 않는다 (바꾼 곳은 Git 버전 관리·비교 색으로 본다)
+    setWantTrackChanges(false)
   }, [setWantTrackChanges, trackChangesValue, user.id])
   const onForGuests = trackChangesValue.__guests__ === true
 

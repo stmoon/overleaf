@@ -110,6 +110,13 @@ function ReviewModeDropdownItems() {
 }
 
 function ReviewModeSwitcher() {
+  // 논문 모드: 변경 추적(Reviewing) 전환을 감춘다
+  if (PAPER_NO_TRACK_CHANGES) return null
+  return <ReviewModeSwitcherInner />
+}
+const PAPER_NO_TRACK_CHANGES = true
+
+function ReviewModeSwitcherInner() {
   const isToolbarMigration = useFeatureFlag('writefull-toolbar-migration')
 
   if (isToolbarMigration) {

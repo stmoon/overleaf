@@ -300,7 +300,8 @@ export const useContextMenuItems = () => {
         handler: handleToggleTrackChanges,
         disabled: false,
         separatorAbove: true,
-        show: canEdit && features.trackChangesVisible,
+        // 논문 모드: 변경 추적을 쓰지 않는다
+        show: false,
         shortcut: getShortcut('toggle-track-changes'),
       },
       {

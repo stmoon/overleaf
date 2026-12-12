@@ -77,12 +77,8 @@ const buildRanges = (currentDocument: DocumentContainer | null) => {
   }
 
   return {
-    changes:
-      changed.changes.size > 0
-        ? ranges.changes.map(change =>
-            changed.changes.has(change.id) ? { ...change } : change
-          )
-        : ranges.changes,
+    // 논문 모드: 리뷰 패널·편집기에는 코멘트만 (바꾼 곳은 Git 비교 색으로 본다)
+    changes: [] as typeof ranges.changes,
     comments:
       changed.comments.size > 0
         ? ranges.comments.map(comment =>
@@ -94,10 +90,14 @@ const buildRanges = (currentDocument: DocumentContainer | null) => {
 }
 
 const buildRangesFromHistoryOT = (currentDocument: DocumentContainer) => {
-  return buildRangesFromSnapshot(
-    currentDocument.historyOTShareDoc.snapshot,
-    currentDocument.doc_id
-  )
+  return {
+    ...buildRangesFromSnapshot(
+      currentDocument.historyOTShareDoc.snapshot,
+      currentDocument.doc_id
+    ),
+    // 논문 모드: 코멘트만
+    changes: [],
+  }
 }
 
 export const RangesActionsContext = createContext<RangesActions | undefined>(

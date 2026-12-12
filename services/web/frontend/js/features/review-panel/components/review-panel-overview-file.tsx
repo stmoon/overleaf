@@ -32,7 +32,8 @@ export const ReviewPanelOverviewFile: FC<{
     const aggregates: Map<string, Change<DeleteOperation>> = new Map()
 
     let precedingChange: Change<EditOperation> | null = null
-    for (const change of ranges.changes) {
+    // 논문 모드: 전체 보기에도 코멘트만 (바꾼 곳은 Git 비교 색으로 본다)
+    for (const change of [] as typeof ranges.changes) {
       if (
         precedingChange &&
         isInsertChange(precedingChange) &&
