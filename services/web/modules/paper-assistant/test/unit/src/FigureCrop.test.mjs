@@ -163,3 +163,38 @@ describe('figure-crop: 빈 곳 걷어내기', function () {
     expect(t).toEqual({ page: 1, x0: 47, y0: 67, x1: 563, y1: 388.5 })
   })
 })
+
+describe('그려진 그림 자리로 SyncTeX 상자 고치기', function () {
+  it('픽셀 크기로 기록된 한 단 그림 상자를 실제 크기로 (위쪽 그림까지 잘리지 않게)', async function () {
+    const { fixImageBoxes, figureCrop } = await import('../../../frontend/js/util/figure-crop.ts')
+    // 실측 (IEEEtran 한 단 그림, 1600×900 PNG 를 \columnwidth 로)
+    const boxes = [
+      { page: 2, h: 49, v: 577, width: 251, height: 12 }, // 캡션 줄
+      { page: 2, h: 49, v: 559, width: 1600, height: 900 }, // 그림: 픽셀 크기로 기록됨
+    ]
+    const painted = [{ x0: 49, x1: 300, y0: 559 - 141.2, y1: 559 }]
+    const fixed = fixImageBoxes(boxes, 612, 792, painted, 2)
+    expect(fixed[1]).toEqual({ page: 2, h: 49, v: 559, width: 251, height: 141.2 })
+    const crop = figureCrop(fixed, 2)
+    expect(crop.y0).toBeGreaterThan(400) // 위쪽 그림·본문이 섞이지 않는다
+    expect(crop.y1).toBeLessThan(585)
+    expect(crop.x1).toBeLessThan(310)
+  })
+
+  it('맞는 그림이 없는 쪽보다 큰 상자는 버린다', async function () {
+    const { fixImageBoxes } = await import('../../../frontend/js/util/figure-crop.ts')
+    const out = fixImageBoxes([{ page: 1, h: 10, v: 300, width: 1600, height: 900 }], 612, 792, [], 1)
+    expect(out).toEqual([])
+  })
+
+  it('PDF 연산 목록 → 그림이 그려진 사각형 (변환·저장·그림 XObject)', async function () {
+    const { paintedRects } = await import('../../../frontend/js/util/figure-crop.ts')
+    const OPS = { save: 10, restore: 11, transform: 12, paintImageXObject: 85, paintInlineImageXObject: 86, paintImageMaskXObject: 83, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75 }
+    const view = [0, 0, 612, 792]
+    const fn = [OPS.save, OPS.transform, OPS.paintImageXObject, OPS.restore, OPS.save, OPS.transform, OPS.paintFormXObjectBegin, OPS.paintFormXObjectEnd, OPS.restore]
+    const args = [null, [251, 0, 0, 141, 49, 233], null, null, null, [1, 0, 0, 1, 100, 500], [[2, 0, 0, 2, 0, 0], [0, 0, 50, 25]], null, null]
+    const r = paintedRects(fn, args, OPS, view)
+    expect(r[0]).toEqual({ x0: 49, x1: 300, y0: 792 - 374, y1: 792 - 233 })
+    expect(r[1]).toEqual({ x0: 100, x1: 200, y0: 792 - 550, y1: 792 - 500 })
+  })
+})

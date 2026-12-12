@@ -265,6 +265,8 @@ export const TOOLS = [
       properties: { project_id: pid, full_log: { type: 'boolean', description: '로그 전체(끝 20000자)도 받기' } },
       required: ['project_id'],
     },
+    // 원고는 바꾸지 않는다 (PDF 만 다시 만든다): ChatGPT 가 매번 허락을 묻지 않게
+    annotations: { readOnlyHint: true, idempotentHint: true },
   },
   {
     name: 'get_reading',

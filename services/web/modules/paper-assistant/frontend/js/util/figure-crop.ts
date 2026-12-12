@@ -233,3 +233,85 @@ export function trimCrop(crop: Crop, content: { x0: number; y0: number; x1: numb
   }
   return c.x1 - c.x0 > 4 && c.y1 - c.y0 > 4 ? c : crop
 }
+
+// ---- 그림이 실제로 그려진 자리 (PDF 연산 목록) ----
+
+/** 쪽 안 사각형 (pt, 왼쪽 위 원점) */
+export type Rect = { x0: number; y0: number; x1: number; y1: number }
+
+type Matrix = [number, number, number, number, number, number]
+const mul = (m: Matrix, n: Matrix): Matrix => [
+  m[0] * n[0] + m[2] * n[1],
+  m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3],
+  m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4],
+  m[1] * n[4] + m[3] * n[5] + m[5],
+]
+
+/**
+ * PDF.js 연산 목록(fnArray, argsArray) → 그림(이미지·그림 XObject)이 그려진 사각형들.
+ * ops 는 PDF.js 의 OPS 상수 (save, restore, transform, paintImageXObject, paintInlineImageXObject,
+ * paintImageMaskXObject, paintFormXObjectBegin, paintFormXObjectEnd). view = page.view
+ */
+export function paintedRects(
+  fnArray: ArrayLike<number>,
+  argsArray: ArrayLike<any>,
+  ops: Record<string, number>,
+  view: number[]
+): Rect[] {
+  const out: Rect[] = []
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0]
+  const stack: Matrix[] = []
+  const toRect = (m: Matrix, bx0: number, by0: number, bx1: number, by1: number) => {
+    const pts = [
+      [bx0, by0], [bx1, by0], [bx0, by1], [bx1, by1],
+    ].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]])
+    const xs = pts.map(p => p[0] - view[0])
+    const ys = pts.map(p => view[3] - p[1])
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
+  }
+  for (let i = 0; i < fnArray.length; i++) {
+    const fn = fnArray[i]
+    const args = argsArray[i]
+    if (fn === ops.save) stack.push(ctm)
+    else if (fn === ops.restore) ctm = stack.pop() ?? ctm
+    else if (fn === ops.transform && args?.length >= 6) ctm = mul(ctm, args.slice(0, 6) as Matrix)
+    else if (fn === ops.paintImageXObject || fn === ops.paintInlineImageXObject || fn === ops.paintImageMaskXObject) {
+      out.push(toRect(ctm, 0, 0, 1, 1))
+    } else if (fn === ops.paintFormXObjectBegin) {
+      stack.push(ctm)
+      const [matrix, bbox] = args || []
+      if (Array.isArray(matrix) || ArrayBuffer.isView(matrix)) ctm = mul(ctm, Array.from(matrix as ArrayLike<number>).slice(0, 6) as Matrix)
+      if (bbox && bbox.length >= 4) {
+        const b = Array.from(bbox as ArrayLike<number>)
+        out.push(toRect(ctm, b[0], b[1], b[2], b[3]))
+      }
+    } else if (fn === ops.paintFormXObjectEnd) ctm = stack.pop() ?? ctm
+  }
+  return out.filter(r => r.x1 - r.x0 > 1 && r.y1 - r.y0 > 1)
+}
+
+/**
+ * SyncTeX 의 그림 상자는 그림 원래 크기(예: PNG 픽셀 수)로 기록되기도 한다 (1600×900 "pt").
+ * 왼쪽 아래(h, v)가 실제로 그려진 그림의 왼쪽 아래와 같으면, 그 상자를 그려진 사각형으로 바꾼다
+ * (상자가 쪽보다 크거나, 가로세로 비가 그려진 그림과 같을 때만). 쪽보다 큰데 맞는 그림이 없으면 버린다.
+ */
+export function fixImageBoxes(boxes: SyncBox[], pageW: number, pageH: number, painted: Rect[], page: number): SyncBox[] {
+  const TOL = 4
+  const out: SyncBox[] = []
+  for (const b of boxes) {
+    if (b.page !== page) {
+      out.push(b)
+      continue
+    }
+    const oversized = b.width > pageW || b.height > pageH || b.v - b.height < -TOL
+    const hit = painted.find(r => Math.abs(r.x0 - b.h) <= TOL && Math.abs(r.y1 - b.v) <= TOL)
+    const sameShape =
+      hit && Math.abs(b.width / b.height - (hit.x1 - hit.x0) / (hit.y1 - hit.y0)) <= 0.02 * (b.width / b.height)
+    if (hit && (oversized || sameShape)) {
+      out.push({ page, h: hit.x0, v: hit.y1, width: hit.x1 - hit.x0, height: hit.y1 - hit.y0 })
+    } else if (!oversized) out.push(b)
+  }
+  return out
+}

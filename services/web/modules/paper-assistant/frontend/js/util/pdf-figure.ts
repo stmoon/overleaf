@@ -13,6 +13,8 @@ import {
   captionInText,
   contentBounds,
   figureCrop,
+  fixImageBoxes,
+  paintedRects,
   parseLabelPages,
   textInCrop,
   trimCrop,
@@ -114,6 +116,18 @@ function pageText(page: PDFPageProxy) {
   return hit
 }
 
+const paintedCache = new WeakMap<PDFPageProxy, Promise<ReturnType<typeof paintedRects>>>()
+function pagePainted(page: PDFPageProxy) {
+  let hit = paintedCache.get(page)
+  if (!hit) {
+    hit = Promise.all([page.getOperatorList(), import('@/features/pdf-preview/util/pdf-js')])
+      .then(([list, { PDFJS }]) => paintedRects(list.fnArray, list.argsArray, PDFJS.OPS as any, page.view))
+      .catch(() => [])
+    paintedCache.set(page, hit)
+  }
+  return hit
+}
+
 export type FigureLocation = { crop: Crop; page: PDFPageProxy }
 
 /**
@@ -135,9 +149,19 @@ export async function locateFigure(
     Promise.all(lines.map(l => syncLine(info, firstLine + l))).then(all => all.flat()),
     labelPages(info),
   ])
-  let crop = figureCrop(boxes, label ? pages.get(label) : null)
-  if (!crop) return null
   const doc = await pdfDocument(info)
+  // SyncTeX 그림 상자를 실제로 그려진 자리로 고친다 (원래 크기로 기록된 상자 때문에 엉뚱하게 크게 잘리지 않게)
+  let fixed = boxes
+  for (const p of new Set(boxes.map(b => b.page))) {
+    if (p < 1 || p > doc.numPages) continue
+    try {
+      const pg = await doc.getPage(p)
+      const [vx0, vy0, vx1, vy1] = pg.view
+      fixed = fixImageBoxes(fixed, vx1 - vx0, vy1 - vy0, await pagePainted(pg), p)
+    } catch {}
+  }
+  let crop = figureCrop(fixed, label ? pages.get(label) : null)
+  if (!crop) return null
   if (crop.page < 1 || crop.page > doc.numPages) return null
   const page = await doc.getPage(crop.page)
   const [vx0, vy0, vx1, vy1] = page.view
