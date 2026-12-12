@@ -33,6 +33,14 @@ function formatDate(iso: string) {
   }
 }
 
+/** 2026-12-12 23:05 (이 컴퓨터 시각) */
+function commitTime(iso: string) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 function CommitRow({
   commit,
   selected,
@@ -51,6 +59,9 @@ function CommitRow({
         title={`${commit.shortHash} · ${commit.author.name} · ${formatDate(commit.date)}\n누르면 이 커밋 이후 바뀐 곳을 편집기에 색으로 보입니다`}
       >
         <span className="paper-commit-message">{commit.message.split('\n')[0]}</span>
+        <span className="paper-commit-meta" style={{ display: 'block', fontSize: '0.85em', opacity: 0.7, fontWeight: 400 }}>
+          {commitTime(commit.date)} · {commit.author.name}
+        </span>
       </button>
     </li>
   )
