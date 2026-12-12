@@ -152,6 +152,8 @@ describe('Overleaf MCP (OAuth + 문단 도구)', function () {
     }))
     vi.doMock(`${APP}/DocumentUpdater/DocumentUpdaterHandler.mjs`, () => ({ default: ctx.DocumentUpdaterHandler }))
     vi.doMock(`${APP}/Editor/EditorController.mjs`, () => ({ default: { promises: {} } }))
+    ctx.emitToRoom = sinon.stub()
+    vi.doMock(`${APP}/Editor/EditorRealTimeController.mjs`, () => ({ default: { emitToRoom: ctx.emitToRoom } }))
     vi.doMock(`${APP}/Compile/CompileManager.mjs`, () => ({ default: ctx.CompileManager }))
     vi.doMock(`${APP}/History/HistoryManager.mjs`, () => ({ default: {} }))
 
@@ -342,6 +344,9 @@ describe('Overleaf MCP (OAuth + 문단 도구)', function () {
       expect(stale.body.result.isError).toBe(true)
       expect(stale.body.result.content[0].text).toMatch(/바뀌었거나/)
       expect(ctx.DocumentUpdaterHandler.promises.setDocument.callCount).toBe(1)
+      // 편집기에 알려 다시 컴파일하게 한다 (바꾼 한 번만)
+      expect(ctx.emitToRoom.callCount).toBe(1)
+      expect(ctx.emitToRoom.firstCall.args.slice(0, 2)).toEqual([PROJECT, 'paper-mcp-changed'])
     })
 
     it('locate_pdf: 쪽의 문단을 읽는 순서대로, y 높이의 문단도', async function (ctx) {

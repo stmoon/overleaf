@@ -16,6 +16,7 @@ import ProjectGetter from '../../../../app/src/Features/Project/ProjectGetter.mj
 import ProjectEntityHandler from '../../../../app/src/Features/Project/ProjectEntityHandler.mjs'
 import DocumentUpdaterHandler from '../../../../app/src/Features/DocumentUpdater/DocumentUpdaterHandler.mjs'
 import EditorController from '../../../../app/src/Features/Editor/EditorController.mjs'
+import EditorRealTimeController from '../../../../app/src/Features/Editor/EditorRealTimeController.mjs'
 import CompileManager from '../../../../app/src/Features/Compile/CompileManager.mjs'
 import HistoryManager from '../../../../app/src/Features/History/HistoryManager.mjs'
 import { buildOutline, normalizeSectionRef, paragraphsInSection } from './PaperOutline.mjs'
@@ -95,6 +96,16 @@ async function readDoc(projectId, path) {
 
 async function writeDoc(userId, projectId, path, text) {
   await EditorController.promises.upsertDocWithPath(projectId, path, text.split('\n'), SOURCE, userId)
+  notifyChanged(projectId, path)
+}
+
+/** 프로젝트를 열어 둔 편집기에 알린다 → 편집기가 다시 컴파일해 바뀐 PDF 를 보인다 */
+function notifyChanged(projectId, path) {
+  try {
+    EditorRealTimeController.emitToRoom(projectId, 'paper-mcp-changed', { path })
+  } catch (err) {
+    logger.warn({ err, projectId }, 'paper-mcp: notify failed')
+  }
 }
 
 /** latexmk 로그에서 오류·경고를 줄여 뽑는다 */
@@ -466,6 +477,7 @@ const handlers = {
       throw new ToolError('확인하는 동안 문서가 바뀌었습니다. read_paragraph 로 다시 읽고 고쳐 주세요. 바꾸지 않았습니다.')
     }
     await DocumentUpdaterHandler.promises.setDocument(projectId, docId, userId, updated.split('\n'), SOURCE)
+    notifyChanged(projectId, para.file)
     return text({
       ok: true,
       changed: `${by} (${para.file.slice(1)} 줄 ${again.startLine}-${again.endLine})`,
