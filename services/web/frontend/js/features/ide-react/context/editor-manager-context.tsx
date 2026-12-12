@@ -251,7 +251,11 @@ export const EditorManagerProvider: FC<React.PropsWithChildren> = ({
         }
         if (
           update.meta.type === 'external' &&
-          update.meta.source === 'git-bridge'
+          (update.meta.source === 'git-bridge' ||
+            // 논문 도구(MCP 문단 수정·해석 파일·git 동기화)가 쓴 변경: 편집기에 바로 합쳐지므로 알림 창을 띄우지 않는다
+            update.meta.source === 'paper-mcp' ||
+            update.meta.source === 'paper-reading' ||
+            update.meta.source === 'paper-git')
         ) {
           return
         }
