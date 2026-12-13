@@ -41,6 +41,13 @@ describe('diffTokens', () => {
 })
 
 describe('changedSentences', () => {
+  it('끝에 붙인 새 문단 때문에 바로 앞 문장이 칠해지지 않는다', () => {
+    const base = 'Fourth paragraph stays.\n\\end{document}\n'
+    const now = 'Fourth paragraph stays.\n\nA brand new paragraph. With two sentences.\n\\end{document}\n'
+    const r = changedSentences(now, base)
+    expect(r.ranges.map(x => now.slice(x.from, x.to))).toEqual(['A brand new paragraph. With two sentences.'])
+  })
+
   it('새 문단(여러 문장)은 그 문장들을 모두 칠한다', () => {
     const now = BASE.replace('\\end{document}', 'New first sentence here. And a second one too.\n\n\\end{document}')
     const r = changedSentences(now, BASE)

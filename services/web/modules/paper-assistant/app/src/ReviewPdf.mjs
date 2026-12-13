@@ -121,6 +121,14 @@ export function diffTokens(a, b) {
     range(pa, aHi, pb, bHi)
   }
   range(0, a.length, 0, b.length)
+  // 같은 비교 결과라도 넣은 덩어리가 앞 문장의 문장부호로 시작하면 (". A new …") 한 칸씩 뒤로 민다:
+  // 그대로 두면 바뀌지 않은 앞 문장까지 칠해진다
+  for (const r of added) {
+    while (r[1] < b.length && b[r[0]] === b[r[1]] && /^[^\p{L}\p{N}_]/u.test(b[r[0]])) {
+      r[0]++
+      r[1]++
+    }
+  }
   return { added, removedAt }
 }
 
