@@ -4,6 +4,7 @@ import {
   changedSentences,
   diffTokens,
   outsideBlocks,
+  tableCells,
   escapeNote,
   hlSource,
   injectReviewPreamble,
@@ -210,5 +211,62 @@ describe('서문', () => {
 
   it('escapeNote', () => {
     expect(escapeNote('a\\b {c} ~ ^ 😀\n줄')).toBe('a\\textbackslash{}b \\{c\\} \\textasciitilde{} \\textasciicircum{} \\newline 줄')
+  })
+})
+
+
+describe('표·캡션·제목도 칠한다', () => {
+  const TBASE = String.raw`\begin{document}
+\section{Old Title}
+Some prose sentence stays here.
+
+\begin{table}
+\caption{Results of the runs. Second caption sentence.}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Method & Time & Cost \\
+\midrule
+FM & \textbf{100.0} & 2{,}120.4 \\
+\multicolumn{2}{c}{Total runs} & 48 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\paperfigure{a.pdf}{Information flow in the framework. Solid arrows show data.}{fig:x}
+\begin{equation}
+a = b
+\end{equation}
+\end{document}
+`
+
+  it('표 칸 나누기 (선 명령은 빼고)', () => {
+    const cells = tableCells(TBASE).map(c => TBASE.slice(c.from, c.to))
+    expect(cells).toEqual(['Method', 'Time', 'Cost', 'FM', '\\textbf{100.0}', '2{,}120.4', '\\multicolumn{2}{c}{Total runs}', '48'])
+  })
+
+  it('바뀐 칸·캡션 문장·제목·명령 인자 문장만 칠하고, 수식만 안내로 남긴다', () => {
+    const now = TBASE.replace('Old Title', 'New Title')
+      .replace('Second caption sentence.', 'Second caption sentence, revised.')
+      .replace('2{,}120.4', '2{,}130.4')
+      .replace('Total runs', 'All runs')
+      .replace('Solid arrows show data.', 'Solid arrows show the data.')
+      .replace('a = b', 'a = c')
+    const r = markupDoc(now, TBASE, [])
+    expect(r.text).toContain('\\section{\\texorpdfstring{\\paperChgBox{New Title}}{New Title}}')
+    expect(r.text).toContain('\\caption{Results of the runs. \\paperChg{Second caption sentence, revised.}}')
+    expect(r.text).toContain('FM & \\textbf{100.0} & \\paperChg{2\\mbox{{,}}130.4} \\\\')
+    expect(r.text).toContain('\\multicolumn{2}{c}{\\paperChg{All runs}} & 48')
+    expect(r.text).toContain('{Information flow in the framework. \\paperChg{Solid arrows show the data.}}{fig:x}')
+    expect(r.outside).toBe(1)
+    expect(r.text).toContain('\\paperNote{수식 수정}')
+  })
+
+  it('지운 표 칸은 그 줄의 다음 칸을 칠하고, \\label 만 바뀐 것은 무시한다', () => {
+    const base = TBASE.replace('FM & \\textbf{100.0}', 'FM & 7 & \\textbf{100.0}').replace('\\section{Old Title}', '\\section{Old Title}\\label{sec:a}')
+    const now = TBASE.replace('\\section{Old Title}', '\\section{Old Title}\\label{sec:b}')
+    const r = markupDoc(now, base, [])
+    expect(r.text).toContain('FM & \\paperChg{\\mbox{\\textbf{100.0}}}')
+    expect(r.text).toContain('\\section{Old Title}\\label{sec:b}')
+    expect(r.outside).toBe(0)
   })
 })

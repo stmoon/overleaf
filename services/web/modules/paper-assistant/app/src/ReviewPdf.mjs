@@ -1,11 +1,13 @@
 // 변경 표시 PDF: 기준 커밋 이후 바뀐 문장을 칠하고, 풀리지 않은 코멘트를 옆 여백에 적은 원고 사본을 만든다.
 //  - 바뀐 곳 찾기는 편집기(frontend/js/extensions/git-changes.ts computeChanges)와 같은 규칙:
 //    단어·문장부호 단위로 비교하고, 바뀐 자리를 그 자리를 품은 문장으로 넓힌다. 띄어쓰기·줄바꿈 차이는 무시
+//  - 본문 문장뿐 아니라 표 칸·캡션 문장·절 제목·글을 담은 명령 인자(예: \paperfigure 의 캡션)도 칠한다.
+//    그 밖(수식·그림 파일 등)은 덩어리마다 주황 안내
 //  - 칠하기는 soul 의 \hl. soul 은 인자 안의 명령·수식을 못 다루므로 \cite·$..$ 같은 것은 \mbox 로 싸고,
 //    각주·라벨·글꼴 선언처럼 상자에 넣으면 안 되는 것은 칠하는 덩어리 밖으로 뺀다 (hlSource)
 //  - 코멘트는 todonotes 의 \todo. 그림·표·수식·각주 안에서는 쓸 수 없으므로 가장 가까운 안전한 본문 자리로 옮긴다
 //  - 쪽을 양옆으로 넓혀(본문 자리는 그대로) 코멘트가 들어갈 여백을 만든다
-import { paragraphsOf } from './PaperOutline.mjs'
+import { paragraphsOf, splitSentences, wordsOf } from './PaperOutline.mjs'
 
 // ---- 바뀐 문장 ----
 
@@ -134,7 +136,10 @@ export function diffTokens(a, b) {
 
 /** 줄 주석(이스케이프 안 된 % 부터 줄 끝)을 같은 길이의 공백으로 */
 export function blankComments(text) {
-  return text.replace(/(^|[^\\])(%[^\n]*)/g, (_, pre, c) => pre + ' '.repeat(c.length))
+  return text
+    .replace(/(^|[^\\])(%[^\n]*)/g, (_, pre, c) => pre + ' '.repeat(c.length))
+    // \label{이름} 도 PDF 에 나오지 않는다
+    .replace(/\\label\{[^}\n]*\}/g, m => ' '.repeat(m.length))
 }
 
 function lineBounds(text, pos) {
@@ -144,13 +149,208 @@ function lineBounds(text, pos) {
   return { from, to }
 }
 
+// ---- 본문 문장 밖에서 칠할 수 있는 곳: 표 칸·캡션·절 제목·글을 담은 명령 인자 ----
+
+function skipBalanced(text, i, open, close) {
+  if (text[i] !== open) return i
+  let depth = 0
+  for (let k = i; k < text.length; k++) {
+    const ch = text[k]
+    if (ch === '\\') {
+      k++
+      continue
+    }
+    if (ch === open) depth++
+    else if (ch === close && --depth === 0) return k + 1
+  }
+  return text.length
+}
+
+function skipSpace(text, i) {
+  while (i < text.length && /[ \t\n]/.test(text[i])) i++
+  return i
+}
+
+/** 앞뒤 공백을 걷은 [from,to] (비면 null) */
+function trimRange(text, from, to) {
+  while (from < to && /\s/.test(text[from])) from++
+  while (to > from && /\s/.test(text[to - 1])) to--
+  return to > from ? { from, to } : null
+}
+
+/** 글 [from,to] 를 문장으로 나눈 조각들 (문장이 안 나뉘면 통째로) */
+function sentenceSegments(text, from, to, kind) {
+  const inner = text.slice(from, to)
+  const out = splitSentences(inner).map(x => ({ from: from + x.from, to: from + x.to, kind }))
+  if (!out.length) {
+    const r = trimRange(text, from, to)
+    if (r) out.push({ ...r, kind })
+  }
+  return out
+}
+
+const TABLE_ENVS = { tabular: 1, 'tabular*': 2, tabularx: 2, tabulary: 2, longtable: 1, 'longtable*': 1 }
+const RULE_RE =
+  /^(\s+|%[^\n]*(\n|$)|\\(hline|toprule|midrule|bottomrule|endhead|endfirsthead|endfoot|endlastfoot|morecmidrules)\b|\\(addlinespace|specialrule)(\[[^\]]*\])?(\{[^}]*\})*|\\cmidrule(\([^)]*\))?(\[[^\]]*\])?\{[^}]*\}|\\cline\{[^}]*\}|\\rowcolor(\[[^\]]*\])?\{[^}]*\}|\\noalign\{[^}]*\})/
+
+/** 표(tabular 류)의 칸 범위 */
+export function tableCells(text) {
+  const cells = []
+  const re = /\\begin\{(tabular\*?|tabularx|tabulary|longtable\*?)\}/g
+  let m
+  while ((m = re.exec(text))) {
+    if (/(^|[^\\])%[^\n]*$/.test(text.slice(text.lastIndexOf('\n', m.index) + 1, m.index))) continue
+    const env = m[1]
+    let i = skipSpace(text, m.index + m[0].length)
+    if (text[i] === '[') i = skipSpace(text, skipBalanced(text, i, '[', ']'))
+    for (let n = 0; n < TABLE_ENVS[env]; n++) i = skipSpace(text, skipBalanced(text, i, '{', '}'))
+    // 본문을 & 와 \\ 로 나눈다 (괄호·안쪽 환경 안은 나누지 않는다)
+    let depth = 0
+    let envDepth = 0
+    let start = i
+    const endCell = (a, b) => {
+      let from = a
+      for (;;) {
+        const r = text.slice(from, b).match(RULE_RE)
+        if (!r || !r[0].length) break
+        from += r[0].length
+      }
+      const cell = trimRange(text, from, b)
+      if (cell && !/\\begin\{|\\\\/.test(text.slice(cell.from, cell.to))) cells.push({ ...cell, kind: 'cell' })
+    }
+    let k = i
+    for (; k < text.length; k++) {
+      const ch = text[k]
+      if (ch === '%') {
+        const nl = text.indexOf('\n', k)
+        k = nl < 0 ? text.length : nl
+        continue
+      }
+      if (ch === '{') depth++
+      else if (ch === '}') depth--
+      else if (ch === '\\') {
+        const name = text.slice(k + 1).match(/^([A-Za-z]+\*?|.)/)?.[1] || ''
+        if (name === 'begin' || name === 'end') {
+          const e = text.slice(k).match(/^\\(begin|end)\{([^}]*)\}/)
+          if (e) {
+            if (e[1] === 'end' && e[2] === env && envDepth === 0 && depth === 0) {
+              endCell(start, k)
+              break
+            }
+            envDepth += e[1] === 'begin' ? 1 : -1
+            k += e[0].length - 1
+            continue
+          }
+        }
+        if (depth === 0 && envDepth === 0 && (name === '\\' || name === 'tabularnewline')) {
+          endCell(start, k)
+          k += name.length
+          k = skipSpace(text, k + 1)
+          if (text[k] === '*') k++
+          if (text[k] === '[') k = skipBalanced(text, k, '[', ']')
+          start = k
+          k--
+          continue
+        }
+        k += name.length
+        continue
+      } else if (ch === '&' && depth === 0 && envDepth === 0) {
+        endCell(start, k)
+        start = k + 1
+      }
+    }
+    re.lastIndex = Math.max(re.lastIndex, k)
+  }
+  return cells
+}
+
+const HEADING_RE = /\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(\[[^\]]*\]\s*)?\{/g
+const CAPTION_RE = /\\(caption|subcaption)\*?\s*(\[[^\]]*\]\s*)?\{|\\subfloat\s*\[/g
+
+/** 캡션(문장 단위)·절 제목 범위 */
+export function captionAndHeadingSegments(text) {
+  const out = []
+  const lineIsComment = at => /(^|[^\\])%/.test(text.slice(text.lastIndexOf('\n', at - 1) + 1, at))
+  let m
+  CAPTION_RE.lastIndex = 0
+  while ((m = CAPTION_RE.exec(text))) {
+    if (lineIsComment(m.index)) continue
+    const open = m.index + m[0].length - 1
+    const close = text[open] === '[' ? skipBalanced(text, open, '[', ']') : skipBalanced(text, open, '{', '}')
+    out.push(...sentenceSegments(text, open + 1, close - 1, 'caption'))
+  }
+  HEADING_RE.lastIndex = 0
+  while ((m = HEADING_RE.exec(text))) {
+    if (lineIsComment(m.index)) continue
+    const open = m.index + m[0].length - 1
+    const close = skipBalanced(text, open, '{', '}')
+    const r = trimRange(text, open + 1, close - 1)
+    if (r) out.push({ ...r, kind: 'heading' })
+  }
+  return out
+}
+
+// 인자를 글로 보면 안 되는 명령 (경로·이름표·정의·앞쪽 저자 정보 등)
+const NOT_TEXT_ARG = new Set([
+  'includegraphics', 'input', 'include', 'label', 'ref', 'eqref', 'cref', 'Cref', 'autoref', 'pageref', 'cite',
+  'citep', 'citet', 'url', 'href', 'hypersetup', 'usepackage', 'RequirePackage', 'documentclass', 'newcommand',
+  'renewcommand', 'providecommand', 'DeclareRobustCommand', 'def', 'edef', 'gdef', 'newenvironment',
+  'renewenvironment', 'setlength', 'addtolength', 'setcounter', 'graphicspath', 'bibliography',
+  'bibliographystyle', 'markboth', 'markright', 'pdfbookmark', 'hypertarget', 'texorpdfstring', 'begin', 'end',
+  'title', 'author', 'affil', 'affiliation', 'address', 'authoraddress', 'corresp', 'thanks', 'email', 'date',
+  'institute', 'IEEEauthorblockN', 'IEEEauthorblockA', 'IEEEauthorrefmark', 'verb', 'lstinline', 'color',
+  'textcolor', 'definecolor', 'hspace', 'vspace', 'rule', 'raisebox', 'resizebox', 'scalebox', 'parbox', 'makebox',
+  'framebox', 'minipage', 'put', 'multiput', 'tikz', 'node', 'draw', 'path', 'fill', 'pgfmathsetmacro',
+])
+
+/** pos 를 품은 가장 안쪽 { } 인자가 글을 담은 인자면 그 [from,to] (예: \paperfigure{..}{캡션 글}{..}) */
+export function textArgumentAt(text, pos) {
+  // 왼쪽으로 닫히지 않은 { 찾기
+  let depth = 0
+  let open = -1
+  for (let k = pos - 1; k >= 0; k--) {
+    const ch = text[k]
+    if (text[k - 1] === '\\') continue
+    if (ch === '}') depth++
+    else if (ch === '{') {
+      if (depth === 0) {
+        open = k
+        break
+      }
+      depth--
+    } else if (ch === '\n' && text[k - 1] === '\n') return null // 빈 줄을 넘지 않는다
+  }
+  if (open < 0) return null
+  const close = skipBalanced(text, open, '{', '}')
+  if (close - 1 < pos) return null
+  // 이 { 앞의 명령 이름 (앞 인자들 건너뛰기)
+  let k = open
+  while (k > 0 && (text[k - 1] === '}' || text[k - 1] === ']')) {
+    const closer = text[k - 1]
+    const opener = closer === '}' ? '{' : '['
+    let d = 0
+    let j = k - 1
+    for (; j >= 0; j--) {
+      if (text[j] === closer && text[j - 1] !== '\\') d++
+      else if (text[j] === opener && text[j - 1] !== '\\' && --d === 0) break
+    }
+    if (j < 0) return null
+    k = j
+  }
+  const name = text.slice(0, k).match(/\\([A-Za-z@]+)\*?\s*$/)?.[1]
+  if (!name || NOT_TEXT_ARG.has(name)) return null
+  const inner = text.slice(open + 1, close - 1)
+  if (/\\begin\{|\\\\/.test(inner) || wordsOf(inner).length < 4) return null
+  return { from: open + 1, to: close - 1 }
+}
+
 /**
  * 기준 글과 지금 글을 비교한다.
  * @returns {{ ranges: {from:number,to:number}[], outside: {from:number,to:number}[] } | null}
  *   ranges: 칠할 문장 (지금 글 위치, 겹치지 않고 정렬) / outside: 본문 문장 밖에서 바뀐 줄 (수식·그림·표 등)
  */
 export function changedSentences(nowText, baseText, paragraphs = paragraphsOf(nowText)) {
-  // 주석(%…)은 PDF 에 나오지 않으므로 비교에서 뺀다 (위치는 그대로 두고 공백으로)
+  // 주석(%…)·\label 은 PDF 에 나오지 않으므로 비교에서 뺀다 (위치는 그대로 두고 공백으로)
   const oldTok = tokenize(blankComments(baseText))
   const newTok = tokenize(blankComments(nowText))
   if (oldTok.length > MAX_TOKENS || newTok.length > MAX_TOKENS) return null
@@ -163,19 +363,49 @@ export function changedSentences(nowText, baseText, paragraphs = paragraphsOf(no
     const at = k > 0 ? newTok[k - 1].to : newTok.length ? newTok[0].from : 0
     spots.push({ from: at, to: at })
   }
-  const sentences = paragraphs.flatMap(p => p.sentences)
+  // 칠할 수 있는 조각: 본문 문장 + 표 칸·캡션 문장·절 제목 (서로 겹치면 앞의 것)
+  const docStart = (() => {
+    const m = nowText.match(/^[^%\n]*\\begin\{document\}/m)
+    return m ? m.index + m[0].length : 0
+  })()
+  const segs = []
+  for (const x of [
+    ...paragraphs.flatMap(p => p.sentences).map(x => ({ from: x.from, to: x.to, kind: 'prose' })),
+    ...tableCells(nowText),
+    ...captionAndHeadingSegments(nowText),
+  ].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    if (x.from < docStart) continue
+    const last = segs[segs.length - 1]
+    if (last && x.from < last.to) continue
+    segs.push(x)
+  }
   const raw = []
   const outsideRaw = []
   spots.sort((a, b) => a.from - b.from)
   let si = 0
   for (const s of spots) {
-    while (si < sentences.length && sentences[si].to < s.from) si++
+    while (si < segs.length && segs[si].to < s.from) si++
     const hits = []
-    for (let k = si; k < sentences.length && sentences[k].from <= s.to; k++) {
-      if (s.from <= sentences[k].to) hits.push(sentences[k])
+    for (let k = si; k < segs.length && segs[k].from <= s.to; k++) {
+      if (s.from <= segs[k].to) hits.push(segs[k])
     }
-    // 문장에 걸치면 그 문장들을 칠한다 (문장 밖으로 삐져나온 부분은 본문이 아닐 수 있어 칠하지 않는다)
-    if (hits.length) for (const h of hits) raw.push({ from: h.from, to: h.to })
+    if (!hits.length && s.from === s.to) {
+      // 지운 곳이 조각 사이(예: 지운 표 칸의 & 뒤)면 같은 줄의 다음(없으면 앞) 조각
+      const near = segs.find(x => x.from >= s.from && /^[ \t&]*$/.test(nowText.slice(s.from, x.from))) ||
+        [...segs].reverse().find(x => x.to <= s.from && /^[ \t&]*$/.test(nowText.slice(x.to, s.from)))
+      if (near) hits.push(near)
+    }
+    if (!hits.length && s.from >= docStart && !inMathEnv(nowText, s.from)) {
+      // 글을 담은 명령 인자 (예: \paperfigure 의 캡션 인자) 안이면 그 문장
+      const arg = textArgumentAt(nowText, s.from)
+      if (arg && s.to <= arg.to) {
+        for (const x of sentenceSegments(nowText, arg.from, arg.to, 'arg')) {
+          if (x.from <= s.to && s.from <= x.to) hits.push(x)
+        }
+      }
+    }
+    // 조각에 걸치면 그 조각들을 칠한다 (조각 밖으로 삐져나온 부분은 칠하지 않는다)
+    if (hits.length) for (const h of hits) raw.push({ from: h.from, to: h.to, kind: h.kind })
     else {
       const a = lineBounds(nowText, s.from)
       const b = lineBounds(nowText, s.to)
@@ -186,7 +416,7 @@ export function changedSentences(nowText, baseText, paragraphs = paragraphsOf(no
   const ranges = []
   for (const r of mergeRanges(raw)) {
     const last = ranges[ranges.length - 1]
-    if (last && /^[ \t]*\n?[ \t]*$/.test(nowText.slice(last.to, r.from))) last.to = r.to
+    if (last && last.kind === r.kind && /^[ \t]*\n?[ \t]*$/.test(nowText.slice(last.to, r.from))) last.to = r.to
     else ranges.push(r)
   }
   return { ranges, outside: mergeRanges(outsideRaw, 1) }
@@ -219,6 +449,7 @@ const BREAK_CMDS = new Set([
   'paperChg', 'paperCmtHl', 'paperCmt', 'paperNote', 'hl', 'ul', 'st', 'so', 'textcolor', 'cr',
 ])
 // 글자 모양만 바꾸는 명령: 인자가 길면 인자 안에서 칠한다
+const LAST_ARG_CMDS = new Set(['multicolumn', 'multirow'])
 const FORMAT_CMDS = new Set([
   'emph', 'textbf', 'textit', 'textsc', 'textsf', 'texttt', 'textrm', 'textmd', 'textup', 'textsl',
   'textnormal', 'underline',
@@ -402,6 +633,13 @@ export function hlSource(src, macro = '\\paperChg') {
         k = e + 1
       }
       const whole = src.slice(i, k)
+      // \multicolumn{2}{c}{글}: 칸 맨 앞이어야 하므로 상자에 넣지 않고 마지막 인자 안에서 칠한다
+      if (ok && LAST_ARG_CMDS.has(name) && args.length >= 2 && args[args.length - 1][0] === '{') {
+        const last = args[args.length - 1]
+        raw(`${head}${args.slice(0, -1).join('')}{${hlSource(last.slice(1, -1), macro)}}`)
+        i = k
+        continue
+      }
       if (!ok || BREAK_CMDS.has(name) || hasBreakCmd(args.join(''))) {
         if (ok && (FORMAT_CMDS.has(name) || TEXT_ARG_CMDS.has(name)) && args.length === 1 && args[0][0] === '{') {
           raw(`${head}{${hlSource(args[0].slice(1, -1), macro)}}`)
@@ -563,6 +801,11 @@ function outerBlockAt(text, pos) {
   return { from: outer.at, to: end, name: outer.name }
 }
 
+/** pos 가 수식 환경 안인지 */
+function inMathEnv(text, pos) {
+  return envStackAt(text, pos).some(e => kindOfEnv(e) === '수식')
+}
+
 /** 본문 밖에서 바뀐 줄들을 환경(그림·표·수식) 단위로 묶는다 */
 export function outsideBlocks(text, outside) {
   const blocks = []
@@ -686,7 +929,12 @@ export function markupDoc(text, baseText, comments = [], opts = {}) {
   }
   for (const r of hlRanges) {
     emitInsertsUpTo(r.from)
-    out += text.slice(pos, r.from) + hlSource(text.slice(r.from, r.to), r.macro)
+    const piece = text.slice(r.from, r.to)
+    // 절 제목은 책갈피(PDF 목차)로도 쓰이므로 soul 대신 상자로 칠하고 책갈피에는 글만
+    out += text.slice(pos, r.from) +
+      (r.kind === 'heading' && r.macro === '\\paperChg'
+        ? `\\texorpdfstring{\\paperChgBox{${piece}}}{${piece}}`
+        : hlSource(piece, r.macro))
     pos = r.to
   }
   emitInsertsUpTo(text.length)
@@ -720,11 +968,13 @@ ${simple ? '' : String.raw`\@ifpackageloaded{soul}{}{\RequirePackage{soulutf8}}`
 \definecolor{paperNoteLine}{RGB}{217,119,6}
 ${
   simple
-    ? String.raw`\newcommand{\paperChg}[1]{{\color{paperChgFg}#1}}
-\newcommand{\paperCmtHl}[1]{{\color{paperCmtLine}#1}}`
-    : String.raw`\newcommand{\paperChg}[1]{{\sethlcolor{paperChgBg}\hl{#1}}}
-\newcommand{\paperCmtHl}[1]{{\sethlcolor{paperCmtBg}\hl{#1}}}`
+    ? String.raw`\DeclareRobustCommand{\paperChg}[1]{{\color{paperChgFg}#1}}
+\DeclareRobustCommand{\paperCmtHl}[1]{{\color{paperCmtLine}#1}}`
+    : String.raw`\DeclareRobustCommand{\paperChg}[1]{{\sethlcolor{paperChgBg}\hl{#1}}}
+\DeclareRobustCommand{\paperCmtHl}[1]{{\sethlcolor{paperCmtBg}\hl{#1}}}`
 }
+\DeclareRobustCommand{\paperChgBox}[1]{{\setlength{\fboxsep}{1pt}\colorbox{paperChgBg}{#1}}}
+\providecommand{\texorpdfstring}[2]{#1}
 \newcommand{\paperQuote}[1]{{\itshape “#1”}\par}
 \newcommand{\paperWho}[1]{\textbf{#1}:}
 \newcommand{\paperCmt}[2]{\todo[color=paperCmtBg,linecolor=paperCmtLine,bordercolor=paperCmtLine]{\textbf{#1}\ #2}}
