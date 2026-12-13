@@ -213,6 +213,8 @@ export const gitApi = {
       commit: string
       applied: { updated: string[]; added: string[]; deleted: string[] }
     }>(`${base('git')}/checkout`, { body: { branch, force } }),
+  /** 기준 커밋 이후 바뀐 문장 칠하기 + 코멘트를 옆 여백에 적은 PDF (ReviewPdfController.mjs) */
+  reviewPdfUrl: (ref: string) => `${base('git')}/review-pdf?ref=${encodeURIComponent(ref)}`,
   latexdiffUrl: (from: string, to: string, format?: 'tex') =>
     `${base('git')}/latexdiff?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${format ? `&format=${format}` : ''}`,
   getRemote: () => getJSON<{ url: string | null }>(`${base('git')}/remote`),

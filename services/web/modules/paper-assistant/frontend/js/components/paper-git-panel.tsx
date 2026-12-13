@@ -197,6 +197,37 @@ export default function PaperGitPanel() {
       setNotice(`푸시했습니다.\n${result.output || ''}`)
     })
 
+  const downloadReview = () =>
+    run('review', async () => {
+      const res = await fetch(gitApi.reviewPdfUrl(base.ref || 'HEAD'), { credentials: 'same-origin' })
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(
+          data?.error || (res.status === 429 ? '요청이 너무 많습니다. 잠시 후 다시 시도하세요.' : `PDF 를 만들지 못했습니다 (HTTP ${res.status}).`)
+        )
+      }
+      const blob = await res.blob()
+      const cd = res.headers.get('Content-Disposition') || ''
+      const star = cd.match(/filename\*=UTF-8''([^;]+)/)
+      const name = star ? decodeURIComponent(star[1]) : 'review.pdf'
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.append(a)
+      a.click()
+      a.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      let summary = ''
+      try {
+        const st = JSON.parse(decodeURIComponent(res.headers.get('X-Paper-Review') || ''))
+        summary = ` (바뀐 문장 덩어리 ${st.changed}개, 코멘트 ${st.comments}개, 그림·표·수식 등 본문 밖 수정 ${st.outside}곳)`
+      } catch {
+        // 요약이 없어도 PDF 는 받았다
+      }
+      setNotice(`변경 표시 PDF 를 받았습니다${summary}.`)
+    })
+
   const hasRepo = Boolean(branches?.current)
 
   return (
@@ -265,9 +296,7 @@ export default function PaperGitPanel() {
           </label>
           {base.enabled && (
             <div className="paper-muted" style={{ fontSize: 12 }}>
-              <span style={{ background: 'rgba(34,197,94,.25)', padding: '0 4px' }}>새로 넣음</span>{' '}
-              <span style={{ background: 'rgba(250,204,21,.3)', padding: '0 4px' }}>고침</span>{' '}
-              <span style={{ color: '#dc2626', textDecoration: 'line-through' }}>지움</span>
+              <span style={{ background: 'rgba(250,204,21,.3)', padding: '0 4px' }}>바뀐 문장</span> · 줄 번호를 누르고 있으면 기준 커밋의 글
             </div>
           )}
           <OLFormControl
@@ -287,6 +316,26 @@ export default function PaperGitPanel() {
               onClick={commit}
             >
               커밋
+            </OLButton>
+          </div>
+        </section>
+
+        <section className="paper-section">
+          <div className="paper-section-label">변경 표시 PDF</div>
+          <div className="paper-muted" style={{ fontSize: 12 }}>
+            {base.ref ? `기준: ${base.label}` : '기준: 마지막 커밋'} 이후 바뀐 문장은 노란색으로 칠하고, 풀리지 않은
+            코멘트는 옆 여백에 적은 PDF 를 받습니다. 기준은 아래 기록에서 커밋을 눌러 바꿉니다. (1분쯤 걸립니다)
+          </div>
+          <div className="paper-actions">
+            <OLButton
+              variant="secondary"
+              size="sm"
+              disabled={!hasRepo || (busy !== null && busy !== 'review')}
+              isLoading={busy === 'review'}
+              loadingLabel="PDF 만드는 중…"
+              onClick={downloadReview}
+            >
+              변경 표시 PDF 받기
             </OLButton>
           </div>
         </section>

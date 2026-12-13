@@ -8,6 +8,7 @@ import PaperGitController from './PaperGitController.mjs'
 import PaperProjectController from './PaperProjectController.mjs'
 import ReviewController from './ReviewController.mjs'
 import KoreanPdfController from './KoreanPdfController.mjs'
+import ReviewPdfController from './ReviewPdfController.mjs'
 import McpController from './McpController.mjs'
 import McpOAuth from './McpOAuth.mjs'
 import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
@@ -22,6 +23,7 @@ const rateLimiters = {
     duration: 60,
   }),
   newPaper: new RateLimiter('paper-new', { points: 20, duration: 60 }),
+  reviewPdf: new RateLimiter('paper-review-pdf', { points: 6, duration: 60 }),
   mcp: new RateLimiter('paper-mcp', { points: 240, duration: 60 }),
   oauth: new RateLimiter('paper-mcp-oauth', { points: 60, duration: 60 }),
 }
@@ -143,6 +145,8 @@ export default {
       limit('latexdiff'),
       PaperGitController.latexdiff
     )
+    // 변경 표시 PDF: 기준 커밋 이후 바뀐 문장 칠하기 + 코멘트 옆 여백 (ReviewPdfController.mjs)
+    webRouter.get(`${git}/review-pdf`, login, read, limit('reviewPdf'), ReviewPdfController.reviewPdf)
     // 한글 PDF 자동 생성 선택
     webRouter.get('/project/:Project_id/paper/korean-pdf', login, read, KoreanPdfController.get)
     webRouter.post('/project/:Project_id/paper/korean-pdf', login, write, KoreanPdfController.set)
