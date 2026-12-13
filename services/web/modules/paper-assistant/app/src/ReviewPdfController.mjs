@@ -1,6 +1,6 @@
 // 변경 표시 PDF 내려받기: GET /project/:id/paper/git/review-pdf?ref=<기준 커밋>
 //  - 지금 원고(.tex)를 기준 커밋과 비교해 바뀐 문장을 칠하고, 풀리지 않은 코멘트를 옆 여백에 적은 사본을 만든다 (ReviewPdf.mjs)
-//  - 사본은 CLSI 에 "<프로젝트>-review" 라는 별도 컴파일로 보낸다: 편집기의 평소 PDF·캐시는 건드리지 않는다
+//  - 사본은 CLSI 에 "<프로젝트>ffffffff" 라는 별도 컴파일로 보낸다: 편집기의 평소 PDF·캐시는 건드리지 않는다
 //  - soul 이 어떤 문장을 못 다뤄 PDF 가 안 나오면, 칠하기 대신 글자색으로 한 번 더 만든다
 import logger from '@overleaf/logger'
 import ClsiManager from '../../../../app/src/Features/Compile/ClsiManager.mjs'
@@ -64,7 +64,8 @@ async function loadComments(projectId) {
 
 async function compileReview(projectId, project, docs, files) {
   const limits = await CompileManager.promises.getProjectCompileLimits(projectId)
-  const submissionId = `${projectId}-review`
+  // 평소 컴파일과 겹치지 않는 별도 이름. nginx 가 출력 파일을 16진수 이름(/project/[0-9a-f]+/...)으로만 내주므로 16진수로 붙인다
+  const submissionId = `${projectId}ffffffff`
   const options = {
     timeout: limits.timeout,
     compileGroup: limits.compileGroup,
