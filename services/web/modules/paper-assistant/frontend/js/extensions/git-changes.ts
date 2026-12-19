@@ -182,18 +182,27 @@ const barLayer = layer({
     const out: RectangleMarker[] = []
     const seen = new Set<string>()
     const { from: vf, to: vt } = view.viewport
+    // 마커 좌표의 원점 (CodeMirror layer 와 같은 계산)
+    const sr = view.scrollDOM.getBoundingClientRect()
+    const baseLeft = sr.left - view.scrollDOM.scrollLeft * view.scaleX
     deco.between(vf, vt, (from, to, d) => {
       const kind = (d.spec as { kind?: ChangeKind }).kind
       if (!kind) return
-      const lineStart = view.lineBlockAt(from).from
-      const start = RectangleMarker.forRange(view, 'x', EditorSelection.cursor(lineStart))[0]
-      if (!start) return
+      // 띠는 원고 줄의 왼쪽 끝(줄 앞 번호표 P·글보다 왼쪽)에 그린다
+      let node: Node | null = view.domAtPos(view.lineBlockAt(from).from).node
+      if (node && node.nodeType !== 1) node = node.parentNode
+      const lineEl = (node as HTMLElement | null)?.closest?.('.cm-line') as HTMLElement | null
+      if (!lineEl) return
+      const lr = lineEl.getBoundingClientRect()
+      const pad = parseFloat(getComputedStyle(lineEl).paddingLeft) || 0
+      // 글 시작보다 6px 왼쪽 (줄 안쪽 여백이 좁으면 줄 밖 여백으로)
+      const x = (lr.left + pad - 6 - baseLeft) / view.scaleX
       const rects = RectangleMarker.forRange(view, 'x', kind === 'del' ? EditorSelection.cursor(from) : EditorSelection.range(from, to))
       for (const r of rects) {
         const key = `${kind}:${Math.round(r.top)}`
         if (seen.has(key)) continue
         seen.add(key)
-        out.push(new RectangleMarker(`paper-git-bar paper-git-bar-${kind}`, start.left - 10, r.top, 3, r.height))
+        out.push(new RectangleMarker(`paper-git-bar paper-git-bar-${kind}`, x, r.top, 3, r.height))
       }
     })
     return out
