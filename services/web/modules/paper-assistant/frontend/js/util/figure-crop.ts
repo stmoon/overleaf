@@ -252,7 +252,7 @@ const mul = (m: Matrix, n: Matrix): Matrix => [
 /**
  * PDF.js 연산 목록(fnArray, argsArray) → 그림(이미지·그림 XObject)이 그려진 사각형들.
  * ops 는 PDF.js 의 OPS 상수 (save, restore, transform, paintImageXObject, paintInlineImageXObject,
- * paintImageMaskXObject, paintFormXObjectBegin, paintFormXObjectEnd). view = page.view
+ * paintImageMaskXObject, paintFormXObjectBegin, paintFormXObjectEnd, beginGroup). view = page.view
  */
 export function paintedRects(
   fnArray: ArrayLike<number>,
@@ -286,6 +286,15 @@ export function paintedRects(
       if (bbox && bbox.length >= 4) {
         const b = Array.from(bbox as ArrayLike<number>)
         out.push(toRect(ctm, b[0], b[1], b[2], b[3]))
+      }
+    } else if (fn === ops.beginGroup) {
+      // PDF.js 5: 투명 그룹이 있는 그림(PDF 로 넣은 그림)은 위치(bbox·matrix)가 여기에 오고
+      // 뒤따르는 paintFormXObjectBegin 의 인자는 [null, null] 이다
+      const g = args?.[0]
+      if (g?.bbox && g.bbox.length >= 4) {
+        const m = g.matrix && g.matrix.length >= 6 ? mul(ctm, Array.from(g.matrix as ArrayLike<number>).slice(0, 6) as Matrix) : ctm
+        const b = Array.from(g.bbox as ArrayLike<number>)
+        out.push(toRect(m, b[0], b[1], b[2], b[3]))
       }
     } else if (fn === ops.paintFormXObjectEnd) ctm = stack.pop() ?? ctm
   }

@@ -19,6 +19,7 @@ import { LatexContext, matchBrace, readArgs, setLatexHtml } from '../util/latex-
 import { INCLUDE_THEME, renderInclude } from '../util/include-render'
 import { getOpenPath, manuscriptVersion, onNumbering } from '../util/paper-numbering'
 import { figureSyncLines, macroSyncLines } from '../util/figure-crop'
+import { manuscriptMathMacros } from '../util/math-macros'
 import { FigureLocation, locateFigure, renderFigure } from '../util/pdf-figure'
 
 // ---- 컴파일 결과(output.aux)의 번호 ----
@@ -863,6 +864,7 @@ paperVisualHooks.refLabel = (_state: EditorState, command: string, key: string) 
   refLabelFor(command, key)
 paperVisualHooks.floatWidget = floatWidget
 paperVisualHooks.equationMath = equationMath
+paperVisualHooks.mathDefinitions = manuscriptMathMacros
 
 /** 새 컴파일 결과가 오면 aux 를 다시 읽고 장식을 다시 만든다 */
 const refresher = ViewPlugin.fromClass(

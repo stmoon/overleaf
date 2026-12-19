@@ -196,6 +196,11 @@ export function manuscriptVersion() {
   return msVersion
 }
 
+/** 받아 둔 원고 파일 전부 (경로 → 글) */
+export function manuscriptDocs(): Record<string, string> {
+  return ms?.docs ?? {}
+}
+
 /** 받아 둔 원고 파일 글 (없으면 null) */
 export function manuscriptText(path: string) {
   return ms?.docs[path] ?? null

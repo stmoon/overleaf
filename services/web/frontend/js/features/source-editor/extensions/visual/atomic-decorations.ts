@@ -869,7 +869,10 @@ const createDecorations = (
                     )) ||
                     math.content,
                   math.displayMode,
-                  commandDefinitions
+                  // paper-assistant: 다른 파일에 있는 \newcommand·\DeclareMathOperator 도
+                  (paperVisualHooks.mathDefinitions?.() ?? '') +
+                    '\n' +
+                    commandDefinitions
                 ),
                 block: math.displayMode,
               }).range(ancestorNode.from, ancestorNode.to)

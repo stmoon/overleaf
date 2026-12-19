@@ -1,6 +1,7 @@
 // 캡션·표 칸·알고리즘 줄 같은 짧은 LaTeX 글을 화면용 HTML 로 (수식은 $...$ 로 남겨 MathJax 가 그린다).
 // 글은 먼저 HTML 이스케이프하고, 정해 둔 태그(<b> <i> <code> <span>)만 만든다.
 import { loadMathJax } from '@/features/mathjax/load-mathjax'
+import { ensureMathMacros } from './math-macros'
 
 export type LatexContext = {
   cite?: (keys: string[]) => string
@@ -175,6 +176,7 @@ export async function setLatexHtml(el: HTMLElement, src: string, ctx: LatexConte
   if (!/\$|\\\(|\\\[/.test(src)) return
   try {
     const MathJax = await loadMathJax()
+    await ensureMathMacros(MathJax)
     await MathJax.typesetPromise([el])
     MathJax.typesetClear([el])
   } catch {

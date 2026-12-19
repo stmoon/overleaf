@@ -18,6 +18,8 @@ export type PaperVisualHooks = {
   ) => WidgetType | null
   /** 번호 붙는 수식 환경(시작 위치, MathJax 에 넘길 글) → 줄마다 \tag{n} 을 넣은 글 (없으면 null) */
   equationMath?: (state: EditorState, envFrom: number, content: string) => string | null
+  /** 다른 파일(main.tex 프리앰블 등)에 있는 사용자 정의 명령: MathJax 에 먼저 넘길 정의 글 */
+  mathDefinitions?: () => string
 }
 
 export const paperVisualHooks: PaperVisualHooks = {}

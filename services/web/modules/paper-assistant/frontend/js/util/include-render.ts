@@ -3,6 +3,7 @@
 //  - 누르면 그 파일의 그 줄이 편집기에 열린다 (고치기는 그 파일에서)
 //  - 안의 \input 도 따라 그린다 (깊이 5까지)
 import { loadMathJax } from '@/features/mathjax/load-mathjax'
+import { ensureMathMacros } from './math-macros'
 import { LatexContext, latexToHtml, matchBrace } from './latex-html'
 import { paragraphsOf } from './prep-text'
 import { manuscriptText, numberInFile, openFileAt, resolveInputPath } from './paper-numbering'
@@ -171,6 +172,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
   if (math.length) {
     loadMathJax()
       .then(async MathJax => {
+        await ensureMathMacros(MathJax)
         await MathJax.typesetPromise(math)
         MathJax.typesetClear(math)
       })

@@ -197,4 +197,28 @@ describe('그려진 그림 자리로 SyncTeX 상자 고치기', function () {
     expect(r[0]).toEqual({ x0: 49, x1: 300, y0: 792 - 374, y1: 792 - 233 })
     expect(r[1]).toEqual({ x0: 100, x1: 200, y0: 792 - 550, y1: 792 - 500 })
   })
+
+  it('PDF.js 5 투명 그룹 그림: bbox 가 beginGroup 에 오고 paintFormXObjectBegin 은 [null, null] (Fig. 3 의 user_method.pdf)', async function () {
+    const { paintedRects, fixImageBoxes, figureCrop } = await import('../../../frontend/js/util/figure-crop.ts')
+    const OPS = { save: 10, restore: 11, transform: 12, paintImageXObject: 85, paintInlineImageXObject: 86, paintImageMaskXObject: 83, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75, beginGroup: 76, endGroup: 77 }
+    const view = [0, 0, 612, 792]
+    const fn = [OPS.save, OPS.transform, OPS.save, OPS.transform, OPS.beginGroup, OPS.paintFormXObjectBegin, OPS.paintFormXObjectEnd, OPS.endGroup, OPS.restore, OPS.restore]
+    const args = [null, [1, 0, 0, 1, 84.239, 465.992], null, [0.65697, 0, 0, 0.65697, 0, 0], [{ matrix: null, bbox: [0, 0, 675.12, 420] }], [null, null], null, null, null, null]
+    const painted = paintedRects(fn, args, OPS, view)
+    expect(painted).toHaveLength(1)
+    expect(painted[0].x0).toBeCloseTo(84.24, 1)
+    expect(painted[0].y1).toBeCloseTo(326.01, 1)
+    expect(painted[0].x1 - painted[0].x0).toBeCloseTo(443.5, 0)
+    // SyncTeX 는 그림을 원래 크기(675×420)로 적는다: 그려진 자리로 바뀌어야 그림이 잘린다
+    const boxes = [
+      { page: 4, h: 54, v: 326.0077, width: 705.3587, height: 420 },
+      { page: 4, h: 84.2388, v: 326.0077, width: 675.1199, height: 420 },
+      { page: 4, h: 54, v: 345.6659, width: 504, height: 10.6918 },
+      { page: 4, h: 54, v: 354.6323, width: 504, height: 16.0955 },
+    ]
+    const fixed = fixImageBoxes(boxes, 612, 792, painted, 4)
+    const crop = figureCrop(fixed, 4)
+    expect(crop.y0).toBeLessThan(60)
+    expect(crop.y1).toBeGreaterThan(354)
+  })
 })
