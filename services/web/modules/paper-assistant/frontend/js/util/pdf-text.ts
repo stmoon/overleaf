@@ -4,7 +4,7 @@
 // 문서 전체 글의 위치로 바꿔 그 위치가 든 문장을 찾는다.
 import { splitSentences, wordsOf } from './prep-text'
 
-type TextItem = { str?: string; hasEOL?: boolean; fontName?: string }
+type TextItem = { str?: string; hasEOL?: boolean; fontName?: string; height?: number; transform?: number[] }
 type PdfPage = {
   getTextContent(opts: object): Promise<{ items: TextItem[] }>
 }
@@ -47,7 +47,8 @@ function isReadable(key: string) {
 export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
   let text = ''
   const pages: number[][] = []
-  // 줄마다 가장 많이 쓴 글꼴: 글꼴이 바뀌는 줄(제목 → 본문)은 문장을 끊는다
+  // 줄마다 가장 많이 쓴 글꼴(이름+크기): 글꼴이나 크기가 바뀌는 줄(제목 → 본문)은 문장을 끊는다
+  // (IEEE 처럼 제목과 초록이 같은 굵은 글꼴이면 크기로만 갈린다)
   const lines: { from: number; font: string }[] = []
   let line = { from: 0, fonts: new Map<string, number>() }
   const endLine = () => {
@@ -68,7 +69,8 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
       text += item.str
       const letters = item.str.replace(/[^A-Za-z]/g, '').length
       if (letters && item.fontName) {
-        line.fonts.set(item.fontName, (line.fonts.get(item.fontName) || 0) + letters)
+        const font = `${item.fontName}@${fontSize(item)}`
+        line.fonts.set(font, (line.fonts.get(font) || 0) + letters)
       }
       if (item.hasEOL) {
         text += '\n'
@@ -97,6 +99,13 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
   }
   const words = [...new Set(wordsOf(sentenceKey(text.slice(0, end))))]
   return { text, pages, sentences, words }
+}
+
+/** 글 조각의 글자 크기 (반 포인트 단위로 반올림: 같은 줄 안의 작은 흔들림은 같게) */
+function fontSize(item: TextItem) {
+  const t = item.transform
+  const size = t ? Math.hypot(t[2], t[3]) : item.height || 0
+  return Math.round(size * 2) / 2
 }
 
 /** [from, to) 를 끊는 위치(breaks)에서 나누고 앞뒤 공백을 뺀다 */

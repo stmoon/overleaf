@@ -11,9 +11,11 @@ const MAX_CONTEXT = 60_000
 
 export function sendServiceError(res, err, next) {
   if (err instanceof PaperServiceError) {
-    return res
-      .status(err.status && err.status >= 400 ? err.status : 502)
-      .json(err.body || { error: err.message })
+    // 서비스 쪽 5xx 는 500 으로: 502·503·504 는 앞단 프록시(Cloudflare 등)가 자기 오류 화면으로 바꿔
+    // 이유(예: Claude 로그인 만료)가 화면에 "Bad Gateway" 로만 보였다
+    const status = err.status && err.status >= 400 ? (err.status >= 500 ? 500 : err.status) : 500
+    if (err.status) res.set('X-Paper-Upstream-Status', String(err.status))
+    return res.status(status).json(err.body || { error: err.message })
   }
   return next(err)
 }

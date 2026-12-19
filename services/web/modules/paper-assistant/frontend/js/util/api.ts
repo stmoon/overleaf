@@ -87,8 +87,13 @@ export function errorMessage(err: unknown): string {
     const data = err.data as { error?: string } | undefined
     if (data?.error) {
       if (/not configured/.test(data.error)) return NO_PROVIDER_MESSAGE
+      if (/OAuth token (revoked|expired)|Failed to authenticate|Invalid API key|authentication_error/i.test(data.error)) {
+        return 'AI 서비스의 Claude 로그인이 만료되었습니다. 관리자가 토큰을 다시 넣어야 합니다 (deploy/.env 의 CLAUDE_CODE_OAUTH_TOKEN).'
+      }
       return data.error
     }
+    const status = err.response?.status
+    if (status && status >= 500) return `AI 서비스 오류 (HTTP ${status}). 잠시 뒤 다시 시도하세요.`
     return err.message
   }
   return err instanceof Error ? err.message : String(err)
