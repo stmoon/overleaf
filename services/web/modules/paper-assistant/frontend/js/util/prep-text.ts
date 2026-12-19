@@ -127,6 +127,10 @@ export function contextOf(doc: string) {
 export type SourceSentence = { from: number; to: number; key: string }
 export type SourceParagraph = { from: number; to: number; sentences: SourceSentence[] }
 
+/** 문단 안에 놓이는 수식 블록의 첫 줄 */
+const DISPLAY_MATH =
+  /^\s*(\\begin\{((?:equation|align|alignat|gather|multline|eqnarray|flalign|displaymath|dmath|IEEEeqnarray)\*?)\}|\\\[|\$\$)/
+
 /**
  * 원고의 본문 문단과 문장 (문서 안 위치 포함). 준비(extract)·Ctrl+마우스·문단 해석 패널·PDF 문장 찾기가
  * 모두 이 규칙을 쓴다 → 같은 문장이 같은 키를 갖는다.
@@ -146,21 +150,33 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
   let inFence = false
   let inComment = false
   let floatEnd: RegExp | null = null // 그림·표 안: 끝날 때까지 문장으로 보지 않는다
-  const flush = () => {
-    if (first < 0) return
-    const from = starts[first] + skip
-    skip = 0
-    const to = starts[last] + lines[last].length
+  // LaTeX 문단은 빈 줄로만 끝난다. 문단 안의 수식 블록·주석 줄은 문단을 끊지 않고
+  // 문장을 고르는 구간만 나눈다 (구간 = [첫 줄, 끝 줄, 첫 줄에서 건너뛸 글자 수])
+  let segs: [number, number, number][] = []
+  const cut = () => {
+    if (first >= 0) segs.push([first, last, skip])
     first = -1
-    const text = doc.slice(from, to)
-    if (!isProse(text)) return
+    skip = 0
+  }
+  const flush = () => {
+    cut()
+    if (!segs.length) return
+    const from = starts[segs[0][0]] + segs[0][2]
+    const tail = segs[segs.length - 1][1]
+    const to = starts[tail] + lines[tail].length
     const sentences: SourceSentence[] = []
-    for (const s of splitSentences(text)) {
-      const key = normalizeSentence(s.text)
-      if (key.length >= 10 && wordsOf(key).length >= 2) {
-        sentences.push({ from: from + s.from, to: from + s.to, key })
+    for (const [a, b, sk] of segs) {
+      const segFrom = starts[a] + sk
+      const text = doc.slice(segFrom, starts[b] + lines[b].length)
+      if (!isProse(text)) continue
+      for (const s of splitSentences(text)) {
+        const key = normalizeSentence(s.text)
+        if (key.length >= 10 && wordsOf(key).length >= 2) {
+          sentences.push({ from: segFrom + s.from, to: segFrom + s.to, key })
+        }
       }
     }
+    segs = []
     if (sentences.length) out.push({ from, to, sentences })
   }
   // LaTeX 는 \begin{document} 와 \end{document} 사이만 본문이다 (앞부분 설정은 문장이 아니다)
@@ -217,6 +233,28 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
     if (inComment || /^\s*<!--/.test(line)) {
       flush()
       inComment = !line.includes('-->')
+      continue
+    }
+    // 문단 안의 수식 블록(빈 줄 없이 이어진 equation·align·\[ \] 따위)은 문단을 끊지 않는다
+    const disp = DISPLAY_MATH.exec(line)
+    if (disp) {
+      cut()
+      const env = disp[2]
+      const endRe = env
+        ? new RegExp(`\\\\end\\{${env.replace('*', '\\*')}\\}`)
+        : disp[1].startsWith('$$')
+          ? /\$\$/
+          : /\\\]/
+      const rest = line.slice(disp.index + disp[0].length)
+      if (!endRe.test(rest)) {
+        while (i + 1 < end && !endRe.test(lines[i + 1])) i++
+        i++
+      }
+      continue
+    }
+    // 주석 줄·\label 줄도 LaTeX 에서는 문단을 끊지 않는다
+    if (/^\s*%/.test(line) || /^\s*\\label\b/.test(line)) {
+      cut()
       continue
     }
     // LaTeX 주석 줄과 \begin / \end / \section 같은 명령 줄은 문단을 끊는다
