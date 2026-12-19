@@ -899,7 +899,7 @@ const refresher = ViewPlugin.fromClass(
 
 const HIDE = new Set(
   (
-    'setlength addtolength settowidth setcounter addtocounter stepcounter refstepcounter renewcommand newcommand ' +
+    'label setlength addtolength settowidth setcounter addtocounter stepcounter refstepcounter renewcommand newcommand ' +
     'providecommand renewenvironment newenvironment def let Needspace needspace vspace vspace* vskip addvspace ' +
     'interlinepenalty clubpenalty widowpenalty displaywidowpenalty brokenpenalty looseness raggedbottom flushbottom ' +
     'balance IEEEpeerreviewmaketitle IEEEdisplaynontitleabstractindextext newpage clearpage cleardoublepage pagebreak ' +

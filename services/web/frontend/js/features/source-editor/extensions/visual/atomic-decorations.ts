@@ -798,19 +798,9 @@ const createDecorations = (
 
         return false // no markup in ref content
       } else if (nodeRef.type.is('Label')) {
-        // \label definition
+        // \label definition: PDF 처럼 Visual 에서는 보이지 않게 통째로 감춘다 (커서를 넣으면 원문)
         if (shouldDecorate(state, nodeRef)) {
-          const argumentNode = nodeRef.node
-            .getChild('LabelArgument')
-            ?.getChild('ShortTextArgument')
-
-          decorations.push(
-            ...decorateArgumentBraces(
-              new IconBraceWidget('🏷'),
-              argumentNode,
-              nodeRef.from
-            )
-          )
+          decorations.push(Decoration.replace({}).range(nodeRef.from, nodeRef.to))
         }
 
         return false // no markup in label content
