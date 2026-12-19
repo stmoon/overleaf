@@ -4,7 +4,8 @@
 //      · olmcp_… 개인 토큰 (/paper/mcp 에서 만든다, Claude Code·Desktop 용)
 //      · OAuth 2.1 접근 토큰 (claude.ai·ChatGPT 커넥터가 McpOAuth.mjs 의 동의 화면을 거쳐 받는다)
 //  - 도구: 링크 → 프로젝트, 목차(절 번호·P 번호), 문단 읽기·바꾸기(원문 확인), PDF 쪽 → 문단, 파일 읽기·쓰기, 컴파일
-//  - 권한은 그 토큰 주인의 Overleaf 권한과 같다 (읽기 전용 프로젝트는 쓰기 도구가 거절된다)
+//  - 권한: 토큰 주인이 소유했거나 초대(공유)받은 프로젝트만. 링크 공유·공개 프로젝트로 얻은 접근은 MCP 에서 쓰지 않는다.
+//    읽기 전용·검토 권한이면 쓰기 도구가 거절된다. 사이트 관리자(isAdmin)는 모든 프로젝트를 다룰 수 있다
 import Crypto from 'node:crypto'
 import Path from 'node:path'
 import logger from '@overleaf/logger'
@@ -12,6 +13,7 @@ import Settings from '@overleaf/settings'
 import { db, ObjectId } from '../../../../app/src/infrastructure/mongodb.mjs'
 import SessionManager from '../../../../app/src/Features/Authentication/SessionManager.mjs'
 import AuthorizationManager from '../../../../app/src/Features/Authorization/AuthorizationManager.mjs'
+import CollaboratorsGetter from '../../../../app/src/Features/Collaborators/CollaboratorsGetter.mjs'
 import ProjectGetter from '../../../../app/src/Features/Project/ProjectGetter.mjs'
 import ProjectEntityHandler from '../../../../app/src/Features/Project/ProjectEntityHandler.mjs'
 import DocumentUpdaterHandler from '../../../../app/src/Features/DocumentUpdater/DocumentUpdaterHandler.mjs'
@@ -69,18 +71,37 @@ const normPath = p => {
   return s
 }
 
+/**
+ * MCP 에서의 권한: 'owner' | 'readAndWrite' | 'review' | 'readOnly' | null
+ *  - 관리자는 모든 프로젝트에 owner
+ *  - 그 밖에는 소유자이거나 초대받은 협업자일 때만. 링크 공유(토큰)·공개 설정으로 얻은 접근은 인정하지 않는다
+ */
+export async function mcpPrivilege(userId, projectId) {
+  if (await AuthorizationManager.promises.isUserSiteAdmin(userId)) return 'owner'
+  let access
+  try {
+    access = await CollaboratorsGetter.promises.getProjectAccess(projectId)
+  } catch {
+    return null
+  }
+  if (access.isUserTokenMember(userId)) return null
+  const level = access.privilegeLevelForUser(userId)
+  return level && level !== 'none' ? level : null
+}
+
+const WRITE_LEVELS = new Set(['owner', 'readAndWrite'])
+
 async function ensureRead(userId, projectId) {
   if (!ObjectId.isValid(projectId)) throw new ToolError('project_id 가 올바르지 않습니다')
-  if (!(await AuthorizationManager.promises.canUserReadProject(userId, projectId, null))) {
-    throw new ToolError('이 프로젝트를 볼 권한이 없습니다')
-  }
+  const level = await mcpPrivilege(userId, projectId)
+  if (!level) throw new ToolError('이 프로젝트를 볼 권한이 없습니다 (내가 소유했거나 초대받은 프로젝트만 다룰 수 있습니다)')
+  return level
 }
 
 async function ensureWrite(userId, projectId) {
-  await ensureRead(userId, projectId)
-  if (!(await AuthorizationManager.promises.canUserWriteProjectContent(userId, projectId, null))) {
-    throw new ToolError('이 프로젝트를 고칠 권한이 없습니다 (읽기 전용)')
-  }
+  const level = await ensureRead(userId, projectId)
+  if (!WRITE_LEVELS.has(level)) throw new ToolError('이 프로젝트를 고칠 권한이 없습니다 (읽기 전용)')
+  return level
 }
 
 async function docsOf(projectId) {
@@ -409,8 +430,7 @@ const handlers = {
     if (!ObjectId.isValid(projectId) || projectId.length !== 24) {
       throw new ToolError('링크에서 프로젝트 id 를 찾지 못했습니다 (…/project/<24자리 id> 모양이어야 합니다)')
     }
-    await ensureRead(userId, projectId)
-    const canWrite = await AuthorizationManager.promises.canUserWriteProjectContent(userId, projectId, null)
+    const canWrite = WRITE_LEVELS.has(await ensureRead(userId, projectId))
     const project = await ProjectGetter.promises.getProject(projectId, { rootFolder: 1, rootDoc_id: 1, name: 1 })
     const { docs } = ProjectEntityHandler.getAllEntitiesFromProject(project)
     const root = docs.find(d => String(d.doc._id) === String(project.rootDoc_id))
@@ -526,13 +546,12 @@ const handlers = {
     const access = {
       owned: '소유',
       readAndWrite: '편집',
-      tokenReadAndWrite: '편집(링크)',
       review: '검토',
       readOnly: '읽기',
-      tokenReadOnly: '읽기(링크)',
     }
     const out = []
     for (const [kind, list] of Object.entries(all)) {
+      if (kind.startsWith('token')) continue // 링크로만 연 프로젝트는 MCP 에서 다루지 않는다
       for (const p of list || []) {
         out.push({ id: p._id.toString(), name: p.name, access: access[kind] || kind, lastUpdated: p.lastUpdated })
       }

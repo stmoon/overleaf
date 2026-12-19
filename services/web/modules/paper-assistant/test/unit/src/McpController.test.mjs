@@ -136,8 +136,20 @@ describe('Overleaf MCP (OAuth + 문단 도구)', function () {
     vi.doMock(`${APP}/Authorization/AuthorizationManager.mjs`, () => ({
       default: {
         promises: {
-          canUserReadProject: sinon.stub().resolves(true),
-          canUserWriteProjectContent: sinon.stub().resolves(true),
+          isUserSiteAdmin: sinon.stub().callsFake(async () => ctx.isAdmin),
+        },
+      },
+    }))
+    // 기본: 이 사용자가 소유한 프로젝트
+    ctx.isAdmin = false
+    ctx.access = { level: 'owner', token: false }
+    vi.doMock(`${APP}/Collaborators/CollaboratorsGetter.mjs`, () => ({
+      default: {
+        promises: {
+          getProjectAccess: async () => ({
+            isUserTokenMember: () => ctx.access.token,
+            privilegeLevelForUser: () => ctx.access.level,
+          }),
         },
       },
     }))
@@ -285,6 +297,41 @@ describe('Overleaf MCP (OAuth + 문단 도구)', function () {
       expect(res.headers['WWW-Authenticate']).toBe(
         'Bearer resource_metadata="https://edge.example.com/.well-known/oauth-protected-resource"'
       )
+    })
+  })
+
+  describe('권한: 소유·초대받은 프로젝트만, 관리자는 전부', function () {
+    const errorOf = res => (res.body.result.isError ? res.body.result.content[0].text : null)
+
+    it('남의 프로젝트(권한 없음)는 읽기도 거절', async function (ctx) {
+      const { tok } = await ctx.getToken()
+      ctx.access = { level: 'none', token: false }
+      const res = await ctx.call(tok.body.access_token, 'resolve_project_url', { url: PROJECT })
+      expect(errorOf(res)).toMatch(/볼 권한이 없습니다/)
+    })
+
+    it('링크 공유로만 연 프로젝트는 편집 링크라도 거절', async function (ctx) {
+      const { tok } = await ctx.getToken()
+      ctx.access = { level: 'readAndWrite', token: true }
+      const res = await ctx.call(tok.body.access_token, 'write_file', { project_id: PROJECT, path: 'a.tex', content: 'x' })
+      expect(errorOf(res)).toMatch(/볼 권한이 없습니다/)
+    })
+
+    it('읽기 전용으로 초대받았으면 읽기만, 쓰기는 거절', async function (ctx) {
+      const { tok } = await ctx.getToken()
+      ctx.access = { level: 'readOnly', token: false }
+      const ok = await ctx.call(tok.body.access_token, 'resolve_project_url', { url: PROJECT })
+      expect(JSON.parse(ok.body.result.content[0].text).access).toBe('읽기')
+      const res = await ctx.call(tok.body.access_token, 'write_file', { project_id: PROJECT, path: 'a.tex', content: 'x' })
+      expect(errorOf(res)).toMatch(/고칠 권한이 없습니다/)
+    })
+
+    it('관리자는 남의 프로젝트도 편집', async function (ctx) {
+      const { tok } = await ctx.getToken()
+      ctx.access = { level: 'none', token: false }
+      ctx.isAdmin = true
+      const res = await ctx.call(tok.body.access_token, 'resolve_project_url', { url: PROJECT })
+      expect(JSON.parse(res.body.result.content[0].text).access).toBe('편집')
     })
   })
 
