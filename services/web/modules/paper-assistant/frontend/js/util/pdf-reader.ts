@@ -387,37 +387,40 @@ export class PdfReader {
       const spans = spansOf(textLayer)
       if (spans.length !== starts.length) continue
       const base = view.div.getBoundingClientRect()
+      const canvas = view.div.querySelector('canvas')
       const rects: Rect[] = []
       for (let i = 0; i < starts.length; i++) {
         const node = spans[i].firstChild
         if (!node || node.nodeType !== Node.TEXT_NODE) continue
-        const len = (node as Text).length
+        const data = (node as Text).data
+        const len = data.length
         const a = Math.max(from, starts[i]) - starts[i]
         const b = Math.min(to, starts[i] + len) - starts[i]
         if (b <= a) continue
+        // 단어 경계에서 시작·끝나면 PDF 그림의 실제 잉크 경계에 붙인다 (글자 폭 계산의 한두 글자 오차를 없앤다)
+        const wordStart = a === 0 || /\s/.test(data[a - 1])
+        const wordEnd = b === len || /\s/.test(data[b])
+        const em = parseFloat(getComputedStyle(spans[i]).fontSize) || 10
+        const push = (r: { left: number; right: number; top: number; bottom: number }) => {
+          let { left, right } = r
+          if (canvas) {
+            if (wordStart) left = snapInk(canvas, r, left, em, 'start') ?? left
+            if (wordEnd) right = snapInk(canvas, r, right, em, 'end') ?? right
+          }
+          if (right - left < 0.5) return
+          rects.push({ left: left - base.left, top: r.top - base.top, right: right - base.left, bottom: r.bottom - base.top })
+        }
         // PDF 의 실제 글꼴로 글자 위치를 잰다 (글 레이어의 대신 글꼴은 글자 폭이 달라 줄 끝으로 갈수록 밀린다)
-        const exact = spanSlice(spans[i], (node as Text).data, a, b, index.fonts?.[p]?.[i])
+        const exact = spanSlice(spans[i], data, a, b, index.fonts?.[p]?.[i])
         if (exact) {
-          rects.push({
-            left: exact.left - base.left,
-            top: exact.top - base.top,
-            right: exact.right - base.left,
-            bottom: exact.bottom - base.top,
-          })
+          push(exact)
           continue
         }
         const range = document.createRange()
         range.setStart(node, a)
         range.setEnd(node, b)
-        for (const r of Array.from(range.getClientRects())) {
-          if (r.width < 0.5) continue
-          rects.push({
-            left: r.left - base.left,
-            top: r.top - base.top,
-            right: r.right - base.left,
-            bottom: r.bottom - base.top,
-          })
-        }
+        const list = Array.from(range.getClientRects()).filter(r => r.width >= 0.5)
+        for (const r of list) push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })
       }
       if (rects.length) out.push({ page: view.div, rects: mergeLines(rects) })
     }
@@ -1088,6 +1091,76 @@ function spanSlice(span: HTMLElement, str: string, a: number, b: number, fontNam
     top: box.top,
     bottom: box.bottom,
   }
+}
+
+// ---- PDF 그림(캔버스)의 잉크로 단어 경계 맞추기 ----
+
+/**
+ * 화면 좌표 x 근처(앞뒤 1.5em)에서 단어 경계를 찾는다: 'start' 는 빈칸 뒤 잉크가 시작하는 곳,
+ * 'end' 는 잉크가 끝나고 빈칸이 이어지는 곳. 빈칸은 0.15em 이상 비어 있는 세로줄들.
+ * 못 찾으면 null (계산한 위치를 그대로 쓴다)
+ */
+function snapInk(
+  canvas: HTMLCanvasElement,
+  box: { top: number; bottom: number },
+  x: number,
+  em: number,
+  kind: 'start' | 'end'
+): number | null {
+  const cr = canvas.getBoundingClientRect()
+  if (cr.width < 1 || !canvas.width) return null
+  const sx = canvas.width / cr.width
+  const sy = canvas.height / cr.height
+  const h = box.bottom - box.top
+  // 줄 높이의 가운데 60% 만 본다 (윗줄·아랫줄 글자가 섞이지 않게)
+  const y0 = Math.max(0, Math.floor((box.top + h * 0.2 - cr.top) * sy))
+  const y1 = Math.min(canvas.height, Math.ceil((box.bottom - h * 0.2 - cr.top) * sy))
+  const win = 1.5 * em
+  const x0 = Math.max(0, Math.floor((x - win - cr.left) * sx))
+  const x1 = Math.min(canvas.width, Math.ceil((x + win - cr.left) * sx))
+  if (y1 <= y0 || x1 - x0 < 3) return null
+  let img: ImageData
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    img = ctx.getImageData(x0, y0, x1 - x0, y1 - y0)
+  } catch {
+    return null
+  }
+  const w = x1 - x0
+  const ink: boolean[] = []
+  for (let cx = 0; cx < w; cx++) {
+    let dark = false
+    for (let cy = 0; cy < y1 - y0 && !dark; cy++) {
+      const o = (cy * w + cx) * 4
+      const lum = 0.3 * img.data[o] + 0.59 * img.data[o + 1] + 0.11 * img.data[o + 2]
+      if (img.data[o + 3] > 40 && lum < 160) dark = true
+    }
+    ink.push(dark)
+  }
+  const minGap = Math.max(2, Math.round(0.15 * em * sx))
+  const target = (x - cr.left) * sx - x0
+  let best: number | null = null
+  for (let cx = 1; cx < w; cx++) {
+    if (kind === 'start' && ink[cx] && !ink[cx - 1]) {
+      let gap = 0
+      for (let k = cx - 1; k >= 0 && !ink[k]; k--) gap++
+      if (gap >= minGap || cx - gap === 0) {
+        if (best == null || Math.abs(cx - target) < Math.abs(best - target)) best = cx
+      }
+    }
+    if (kind === 'end' && !ink[cx] && ink[cx - 1]) {
+      let gap = 0
+      for (let k = cx; k < w && !ink[k]; k++) gap++
+      if (gap >= minGap || cx + gap === w) {
+        if (best == null || Math.abs(cx - target) < Math.abs(best - target)) best = cx
+      }
+    }
+  }
+  if (best == null) return null
+  // 잉크 가장자리에서 1px 여유
+  const px = kind === 'start' ? best - 1 : best + 1
+  return cr.left + (x0 + px) / sx
 }
 
 function place(el: HTMLElement, r: Rect) {
