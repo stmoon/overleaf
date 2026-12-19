@@ -367,6 +367,22 @@ describe('Overleaf MCP (OAuth + 문단 도구)', function () {
       expect(b.text).toBe('The model paragraph explains the flight model here.')
     })
 
+    it('P 는 \\input 파일까지 논문 전체 번호, file 과 함께 준 예전 파일 번호도 찾는다', async function (ctx) {
+      const { buildOutline } = await import(path.join(SRC, 'PaperOutline.mjs'))
+      const o = buildOutline(
+        {
+          '/main.tex': 'Main abstract paragraph has enough words.\n\\input{sections/intro}\n',
+          '/sections/intro.tex': 'Intro first paragraph has enough words.\n\nIntro second paragraph has enough words.\n',
+        },
+        '/main.tex'
+      )
+      const { findParagraph } = ctx.Mcp
+      expect(findParagraph(o, { p: 3 }).para.text).toBe('Intro second paragraph has enough words.')
+      expect(findParagraph(o, { p: 2, file: 'sections/intro.tex' }).para.p).toBe(2)
+      expect(findParagraph(o, { p: 1, file: 'sections/intro.tex' }).para.p).toBe(2) // 예전 방식: 파일 안 첫째
+      expect(() => findParagraph(o, { p: 9 })).toThrow(/P1~P3/)
+    })
+
     it('replace_paragraph: 원문이 같으면 그 문단만 바꾸고, 다르면 거절', async function (ctx) {
       const { tok } = await ctx.getToken()
       const t = tok.body.access_token

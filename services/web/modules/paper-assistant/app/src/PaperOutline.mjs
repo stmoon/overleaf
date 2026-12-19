@@ -1,7 +1,8 @@
 // 원고의 장절 번호(3.2)·문단 번호(P1, P2…)를 서버에서 계산한다 (MCP 의 get_outline·read_paragraph 가 쓴다).
 //  - 문단 나누기는 편집기(frontend/js/util/prep-text.ts paragraphsOf)와 똑같다: 편집기 왼쪽의 P 번호와 맞는다.
 //    두 구현이 어긋나지 않는지 test/unit/src/PaperOutline.test.mjs 가 같은 글로 비교한다.
-//  - P 번호는 편집기처럼 "파일마다" 1부터 센다. 절 번호는 루트 문서에서 \input·\include 를 따라가며 이어 센다.
+//  - P 번호는 논문 전체에서 이어 센다: 루트 문서에서 \input·\include 를 따라가며 컴파일 순서대로 (편집기·PDF 의 P 와 같다).
+//    파일 안 순서는 fileP. 절 번호도 같은 순서로 이어 센다.
 
 // ---- 문장·문단 (prep-text.ts 와 같은 규칙) ----
 
@@ -267,7 +268,7 @@ export function resolveInput(name, fromPath, docs) {
  * @param rootPath 루트 문서 경로 ("/main.tex")
  * @returns {{ files: string[], sections: Section[], paragraphs: Para[] }}
  *   Section = { number: "3.2"|null, level, title, file, line, endFile, endLine }
- *   Para    = { file, p (파일 안 번호, 편집기 P 와 같다), section: "3.2"|null, sectionTitle, local (절 안 번호),
+ *   Para    = { file, p (논문 전체 번호, 편집기·PDF 의 P 와 같다), fileP (파일 안 순서), section: "3.2"|null, sectionTitle, local (절 안 번호),
  *               startLine, endLine, from, to, text, sentences }
  */
 export function buildOutline(docs, rootPath) {
@@ -341,7 +342,8 @@ export function buildOutline(docs, rootPath) {
         const { p } = ev
         paragraphs.push({
           file: path,
-          p: ev.n,
+          p: paragraphs.length + 1,
+          fileP: ev.n,
           section: current?.number ?? null,
           sectionTitle: current?.title ?? null,
           sectionIndex: current ? sections.indexOf(current) : -1,
@@ -358,7 +360,7 @@ export function buildOutline(docs, rootPath) {
   }
 
   if (rootPath && docs[rootPath] != null) visit(rootPath, 0)
-  // 루트에서 닿지 않는 글 문서(.tex .md)도 뒤에 붙인다 (절 번호 없이 파일 안 P 번호만)
+  // 루트에서 닿지 않는 글 문서(.tex .md)도 뒤에 붙인다 (절 번호 없이, P 번호는 이어서)
   for (const path of Object.keys(docs).sort()) {
     if (!seen.has(path) && /\.(tex|md|markdown)$/i.test(path) && path !== '/reading.md') {
       current = null

@@ -37,6 +37,12 @@ import {
 import { errorMessage } from '../util/api'
 import { useRailToggle } from '../util/rail-toggle'
 import { useFontSizeKeys } from '../util/font-size-keys'
+import {
+  refreshNumbering,
+  setDocOpener,
+  setNumberingProject,
+  setOpenPath,
+} from '../util/paper-numbering'
 
 const HEIGHT_KEY = 'paper-read-panel-height'
 const OPEN_KEY = 'paper-read-panel-open'
@@ -96,7 +102,35 @@ function useProjectFilesBridge() {
   }, [fileTreeData])
 }
 
+/** 논문 전체 문단 번호: 프로젝트·열린 파일·파일 열기를 알려 주고, 컴파일하거나 파일을 바꾸면 원고를 다시 받는다 */
+function useNumberingBridge() {
+  const { projectId } = useProjectContext()
+  const { pdfFile } = useDetachCompileContext() as any
+  const { pathInFolder } = useFileTreePathContext()
+  const { getCurrentDocumentId, openDocWithId } = useEditorManagerContext()
+  const { openDocName, currentDocumentId } = useEditorOpenDocContext()
+  useEffect(() => {
+    setNumberingProject(projectId)
+  }, [projectId])
+  useEffect(() => {
+    const docId = getCurrentDocumentId()
+    setOpenPath(docId ? pathInFolder(docId) : null)
+    refreshNumbering()
+  }, [openDocName, currentDocumentId, getCurrentDocumentId, pathInFolder])
+  useEffect(() => {
+    // 컴파일하면 원고가 바뀌었을 수 있다 (다른 사람·MCP 가 고친 장절 파일)
+    if (pdfFile?.pdfUrl) refreshNumbering()
+  }, [pdfFile])
+  useEffect(() => {
+    setDocOpener((docId, line) => {
+      openDocWithId(docId, line > 0 ? { gotoLine: line } : {})
+    })
+    return () => setDocOpener(null)
+  }, [openDocWithId])
+}
+
 function useCompileBridge() {
+  useNumberingBridge()
   useProjectFilesBridge()
   const { projectId, project } = useProjectContext()
   const { pdfFile, clsiServerId, fileList } = useDetachCompileContext() as any

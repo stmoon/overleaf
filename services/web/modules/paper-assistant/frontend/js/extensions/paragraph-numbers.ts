@@ -4,6 +4,7 @@ import { RangeSetBuilder, StateEffect } from '@codemirror/state'
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view'
 import { sourceParagraphs } from '../util/source-index'
 import { gotoParagraph, onParagraphNumbers, paragraphNumbersShown } from '../util/paragraph-numbers'
+import { numberInOpenFile } from '../util/paper-numbering'
 
 const RECOUNT_DELAY = 400
 const recount = StateEffect.define<null>()
@@ -40,7 +41,7 @@ function build(view: EditorView): DecorationSet {
   if (!paragraphNumbersShown()) return Decoration.none
   const b = new RangeSetBuilder<Decoration>()
   sourceParagraphs(view.state.doc).forEach((p, i) => {
-    b.add(p.from, p.from, Decoration.widget({ widget: new NumberWidget(i + 1), side: -1 }))
+    b.add(p.from, p.from, Decoration.widget({ widget: new NumberWidget(numberInOpenFile(i)), side: -1 }))
   })
   return b.finish()
 }

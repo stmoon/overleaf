@@ -5,6 +5,7 @@ import { Text } from '@codemirror/state'
 import { aiApi } from './api'
 import { normalizeSentence, SourceParagraph } from './prep-text'
 import { sourceParagraphs } from './source-index'
+import { numberInOpenFile } from './paper-numbering'
 
 export const SECTION_EVENT = 'paper:section-outline'
 export type SectionEventDetail = { pos: number } // 제목 줄의 원고 위치
@@ -119,7 +120,7 @@ export function sectionOutline(doc: Text, head: Heading) {
       kind: 'para',
       from: p.from,
       to: p.to,
-      n: all2.indexOf(p) + 1,
+      n: numberInOpenFile(all2.indexOf(p)),
       text: normalizeSentence(p.sentences.map(s => s.key).join(' ')),
     })
   }

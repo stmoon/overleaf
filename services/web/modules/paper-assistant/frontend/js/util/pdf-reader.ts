@@ -10,6 +10,7 @@ import { setSelectedSentence } from './selected-sentence'
 import { buildPdfIndex, PdfDoc, PdfIndex, PdfSentence, sentenceAt } from './pdf-text'
 import { LETTER, paragraphAt, SourceParagraph, SourceSentence, wordsOf } from './prep-text'
 import { matchSource, sourceParagraphs } from './source-index'
+import { allParagraphs, numberingKey, numberingReady, onNumbering } from './paper-numbering'
 import { headingForPdfText, SECTION_EVENT, SectionEventDetail } from './section-outline'
 import {
   CommentSpot,
@@ -63,7 +64,10 @@ const STYLE = `
 .paper-flash-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .paper-flash-hl { position: absolute; background: rgba(124, 58, 237, .22); border-radius: 2px;
   animation: paper-flash 1.6s ease-out forwards; }
-@keyframes paper-flash { 0%, 60% { opacity: 1 } 100% { opacity: 0 } }`
+@keyframes paper-flash { 0%, 60% { opacity: 1 } 100% { opacity: 0 } }
+.paper-pnum-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #ddd6fe;
+  border-top-color: #7c3aed; animation: paper-pnum-spin .8s linear infinite; }
+@keyframes paper-pnum-spin { to { transform: rotate(360deg) } }`
 
 let styled = false
 function ensureStyle() {
@@ -87,6 +91,12 @@ function spansOf(textLayer: Element) {
 
 type Rect = { left: number; top: number; right: number; bottom: number }
 
+/** PDF 문단 번호의 진행 상태 (PDF 위 작은 표시에 쓴다) */
+export type NumberStatus =
+  | { phase: 'indexing' }
+  | { phase: 'failed' }
+  | { phase: 'ready'; whole: boolean; file: string | null; found: number; total: number }
+
 export class PdfReader {
   index: PdfIndex | null = null
   indexing: PdfDoc | null = null
@@ -95,8 +105,23 @@ export class PdfReader {
   clickTimer: number | null = null
   lastKey: string | null = null
 
-  constructor(readonly wrapper: Wrapper) {
+  status: NumberStatus = { phase: 'indexing' }
+  offEditor: () => void
+  editorTimer: number | null = null
+
+  constructor(
+    readonly wrapper: Wrapper,
+    readonly onStatus: (s: NumberStatus) => void = () => {}
+  ) {
     ensureStyle()
+    // 편집기에서 다른 파일을 열거나 글을 고치면 번호를 다시 맞춘다 (번호는 열린 파일 기준)
+    this.offEditor = editorBridge.subscribe(() => {
+      if (this.editorTimer != null) window.clearTimeout(this.editorTimer)
+      this.editorTimer = window.setTimeout(() => {
+        this.editorTimer = null
+        this.paintNumbers()
+      }, 400)
+    })
     const c = wrapper.container
     wrapper.eventBus.on('pagesinit', this.onPagesInit)
     wrapper.eventBus.on('textlayerrendered', this.onTextLayer)
@@ -111,6 +136,7 @@ export class PdfReader {
     window.addEventListener('blur', hideTip)
     this.offComments = onComments(() => this.paintComments())
     this.offNumbers = onParagraphNumbers(() => this.paintNumbers())
+    this.offNumbering = onNumbering(() => this.paintNumbers())
     window.addEventListener(PARA_GOTO_EVENT, this.onParaGoto)
     window.addEventListener(EDITOR_SELECT_EVENT, this.onEditorSelect)
     setPdfPicker(kind => this.pick(kind))
@@ -119,6 +145,7 @@ export class PdfReader {
 
   offComments: () => void
   offNumbers: () => void
+  offNumbering: () => void
 
   destroy() {
     const c = this.wrapper.container
@@ -135,6 +162,9 @@ export class PdfReader {
     window.removeEventListener('blur', hideTip)
     this.offComments()
     this.offNumbers()
+    this.offNumbering()
+    this.offEditor()
+    if (this.editorTimer != null) window.clearTimeout(this.editorTimer)
     window.removeEventListener(PARA_GOTO_EVENT, this.onParaGoto)
     window.removeEventListener(EDITOR_SELECT_EVENT, this.onEditorSelect)
     if (this.followTimer != null) window.clearTimeout(this.followTimer)
@@ -153,6 +183,7 @@ export class PdfReader {
     if (!doc || doc === this.indexing) return
     this.indexing = doc
     this.close()
+    this.setStatus({ phase: 'indexing' })
     try {
       const index = await buildPdfIndex(doc)
       if (this.wrapper.viewer.pdfDocument !== doc) return
@@ -163,6 +194,7 @@ export class PdfReader {
       if (this.pendingGoto) this.reveal(this.pendingGoto)
     } catch {
       // 글을 못 뽑은 PDF: 읽기 도움 없이 보기만 한다
+      if (this.wrapper.viewer.pdfDocument === doc) this.setStatus({ phase: 'failed' })
     }
   }
 
@@ -352,17 +384,24 @@ export class PdfReader {
 
   // ---- 문단 번호 (P1, P2, …) ----
 
-  spotCache: { index: PdfIndex; doc: unknown; spots: Map<number, { from: number; to: number }> } | null = null
+  spotCache: {
+    index: PdfIndex
+    key: unknown
+    total: number
+    spots: Map<number, { from: number; to: number }>
+  } | null = null
 
-  /** 원고 문단 번호 → PDF 에서 그 문단 첫 문장의 위치 (첫 문장을 못 찾으면 둘째 문장) */
+  /** 논문 문단 번호 → PDF 에서 그 문단 첫 문장의 위치 (첫 문장을 못 찾으면 둘째 문장)
+   *  \input 한 장절 파일까지 논문 전체 문단을 맞춘다 (util/paper-numbering.ts) */
   paragraphSpots() {
     const index = this.index
     const view = editorBridge.getView()
     if (!index || !view) return null
-    const doc = view.state.doc
-    if (this.spotCache && this.spotCache.index === index && this.spotCache.doc === doc) return this.spotCache.spots
+    const key = numberingKey()
+    if (this.spotCache && this.spotCache.index === index && this.spotCache.key === key) return this.spotCache.spots
     const pdfPairs = pairsCache(index.sentences)
-    const paras = sourceParagraphs(doc)
+    const numbered = allParagraphs(view.state.doc)
+    const paras = numbered.map(x => x.para)
     // 1) 문단마다 PDF 후보 문장 (첫 문장부터 세 번째까지, 후보가 나오는 첫 문장으로)
     const picks = paras.map(p => {
       for (let k = 0; k < Math.min(3, p.sentences.length); k++) {
@@ -408,9 +447,9 @@ export class PdfReader {
         const lead = index.text.slice(hit.from, hit.to).search(/[A-Za-z가-힣]/)
         from = hit.from + Math.max(0, lead)
       }
-      spots.set(i + 1, { from, to: Math.max(hit.to, from + 1) })
+      spots.set(numbered[i].n, { from, to: Math.max(hit.to, from + 1) })
     })
-    this.spotCache = { index, doc, spots }
+    this.spotCache = { index, key, total: paras.length, spots }
     return spots
   }
 
@@ -443,12 +482,31 @@ export class PdfReader {
     return out
   }
 
+  setStatus(s: NumberStatus) {
+    const a = JSON.stringify(this.status)
+    this.status = s
+    if (JSON.stringify(s) !== a) this.onStatus(s)
+  }
+
   /** 문단 첫 줄 높이의 바깥 여백에 작은 "P3" (왼쪽 단·한 단은 왼쪽 여백, 오른쪽 단은 오른쪽 여백) */
   paintNumbers() {
     const c = this.wrapper.container
     c.querySelectorAll('.paper-pnum-layer').forEach(el => el.remove())
-    if (!paragraphNumbersShown()) return
     const spots = this.paragraphSpots()
+    const view = editorBridge.getView()
+    if (spots && view) {
+      this.setStatus({
+        phase: 'ready',
+        whole: numberingReady(),
+        file: editorBridge.getDocName(),
+        found: spots.size,
+        total: this.spotCache?.total ?? spots.size,
+      })
+    } else if (this.index && !view) {
+      // PDF 는 읽었지만 편집기에 열린 파일이 없다
+      this.setStatus({ phase: 'ready', whole: false, file: null, found: 0, total: 0 })
+    }
+    if (!paragraphNumbersShown()) return
     if (!spots) return
     const layers = new Map<HTMLDivElement, HTMLDivElement>()
     for (const [n, spot] of spots) {

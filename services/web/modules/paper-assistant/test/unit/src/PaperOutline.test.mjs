@@ -84,7 +84,7 @@ describe('PaperOutline', function () {
     expect(paragraphsInSection(o, sec1).map(p => p.p)).toEqual([2, 3, 4, 5, 6])
   })
 
-  it('\\input 파일은 그 자리에서 이어 번호를 매기고, P 는 파일마다 1부터', function () {
+  it('\\input 파일은 그 자리에서 이어 번호를 매기고, P 도 논문 전체에서 이어 센다 (파일 안 순서는 fileP)', function () {
     const docs = {
       '/main.tex': String.raw`\documentclass{article}
 \begin{document}
@@ -109,11 +109,11 @@ Details are given in the second paragraph of this file.
       '2.1 Details /sections/method.tex',
       '3 Results /main.tex',
     ])
-    expect(o.paragraphs.map(p => `${p.file}#P${p.p} §${p.section}`)).toEqual([
-      '/main.tex#P1 §1',
-      '/sections/method.tex#P1 §2',
-      '/sections/method.tex#P2 §2.1',
-      '/main.tex#P2 §3',
+    expect(o.paragraphs.map(p => `${p.file}#P${p.p}(${p.fileP}) §${p.section}`)).toEqual([
+      '/main.tex#P1(1) §1',
+      '/sections/method.tex#P2(1) §2',
+      '/sections/method.tex#P3(2) §2.1',
+      '/main.tex#P4(2) §3',
     ])
   })
 

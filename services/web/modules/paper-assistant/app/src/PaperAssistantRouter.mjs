@@ -149,6 +149,8 @@ export default {
     webRouter.get(`${git}/review-pdf`, login, read, limit('reviewPdf'), ReviewPdfController.reviewPdf)
     // 한글 PDF 자동 생성 선택
     webRouter.get('/project/:Project_id/paper/korean-pdf', login, read, KoreanPdfController.get)
+    // 논문 전체 문단 번호(P)를 편집기·PDF 에서 셀 원고 글
+    webRouter.get('/project/:Project_id/paper/manuscript', login, read, McpController.manuscript)
     webRouter.post('/project/:Project_id/paper/korean-pdf', login, write, KoreanPdfController.set)
 
     // 댓글(리뷰 패널): 커뮤니티 판에 빠진 서버 경로 (ReviewController.mjs)

@@ -170,10 +170,10 @@ const paraAddr = {
   p: {
     type: 'integer',
     description:
-      '문단 번호 P. 편집기 문단 왼쪽에 보이는 P 번호(파일마다 1부터)와 같다. section 과 함께 주면: 그 절 안에 그 P 번호 문단이 있으면 그것, 없으면 절 안 몇째 문단',
+      '문단 번호 P. 편집기·PDF 문단 왼쪽에 보이는 P 번호(논문 전체에서 이어 센다, \\input 파일 포함)와 같다. section 과 함께 주면: 그 절 안에 그 P 번호 문단이 있으면 그것, 없으면 절 안 몇째 문단',
   },
   local: { type: 'integer', description: '절 안에서 몇째 문단 (1부터). section 과 함께' },
-  file: { type: 'string', description: '파일 경로 (예: main.tex). 글 파일이 여럿일 때 P 번호만으로 찾으면 필요' },
+  file: { type: 'string', description: '파일 경로 (예: sections/intro.tex). 보통 필요 없다 (P 는 논문 전체에서 하나뿐). 주면 그 파일 안에서만 찾는다' },
 }
 const fpath = { type: 'string', description: '프로젝트 안 파일 경로, 예: main.tex, sections/intro.tex' }
 
@@ -192,7 +192,7 @@ export const TOOLS = [
   {
     name: 'get_outline',
     description:
-      '논문 목차: 절 번호(1, 3.2, A)·제목과, 문단마다 P 번호(편집기에 보이는 번호, 파일마다 1부터)·절 안 번호·줄 범위·첫머리. ' +
+      '논문 목차: 절 번호(1, 3.2, A)·제목과, 문단마다 P 번호(편집기·PDF 에 보이는 번호, 논문 전체에서 이어 센다)·절 안 번호·줄 범위·첫머리. ' +
       '\\input·\\include 파일도 그 자리에서 따라간다. "3.2절 P2" "P5" 같은 지시를 문단으로 바꿀 때 쓴다.',
     inputSchema: {
       type: 'object',
@@ -370,23 +370,16 @@ export function findParagraph(outline, { section, p, local, file }) {
     return { para: inSec[0], by: `${section} 절의 첫 문단` }
   }
   if (p == null) throw new ToolError('section 또는 p 가 필요합니다')
-  let candidates = outline.paragraphs.filter(x => x.p === p)
-  if (fileKey) candidates = candidates.filter(x => x.file === fileKey)
-  else {
-    const proseFiles = [...new Set(outline.paragraphs.map(x => x.file))]
-    if (proseFiles.length > 1) {
-      // 파일이 여럿이면 루트 문서 먼저 (편집기에 보통 열려 있는 파일)
-      const rootHit = candidates.find(x => x.file === outline.files[0])
-      if (rootHit && candidates.length === 1) return { para: rootHit, by: `${rootHit.file.slice(1)} 의 P${p}` }
-      if (candidates.length > 1) {
-        throw new ToolError(
-          `P${p} 가 여러 파일에 있습니다: ${candidates.map(x => x.file.slice(1)).join(', ')}. file 이나 section 을 함께 주세요`
-        )
-      }
-    }
+  // P 는 논문 전체에서 하나뿐이다
+  const hit = outline.paragraphs.find(x => x.p === p)
+  if (hit && (!fileKey || hit.file === fileKey)) return { para: hit, by: `P${p} (${hit.file.slice(1)})` }
+  if (fileKey) {
+    // 예전 방식(파일마다 1부터)으로 file 과 함께 준 번호
+    const inFile = outline.paragraphs.find(x => x.file === fileKey && x.fileP === p)
+    if (inFile) return { para: inFile, by: `${fileKey.slice(1)} 의 ${p}째 문단 (논문 번호는 P${inFile.p})` }
+    throw new ToolError(`${fileKey.slice(1)} 에 P${p} 문단이 없습니다`)
   }
-  if (!candidates.length) throw new ToolError(`P${p} 문단이 없습니다${fileKey ? ` (${fileKey.slice(1)})` : ''}`)
-  return { para: candidates[0], by: `${candidates[0].file.slice(1)} 의 P${p}` }
+  throw new ToolError(`P${p} 문단이 없습니다 (논문 전체 문단은 P1~P${outline.paragraphs.length})`)
 }
 
 /** 컴파일 (바로 앞 컴파일 1초 안이면 잠깐 기다렸다 다시) */
@@ -459,7 +452,7 @@ const handlers = {
       name: project.name,
       rootDoc: root?.slice(1) ?? null,
       files: outline.files.map(f => f.slice(1)),
-      note: 'p 는 편집기에 보이는 문단 번호(파일마다 1부터), local 은 절 안 순서, lines 는 파일 줄 범위',
+      note: 'p 는 편집기·PDF 에 보이는 문단 번호(논문 전체에서 이어 센다), local 은 절 안 순서, lines 는 파일 줄 범위',
       sections: sections.map(s => ({ section: s.number, title: s.title, file: s.file.slice(1), line: s.line })),
       paragraphs: paragraphs.map(x => brief(x, 100)),
     })
@@ -485,7 +478,7 @@ const handlers = {
     const live = await DocumentUpdaterHandler.promises.getDocument(projectId, docId, -1)
     const cur = (live.lines || []).join('\n')
     const fresh = buildOutline({ [para.file]: cur }, para.file)
-    const again = fresh.paragraphs.find(x => x.file === para.file && x.p === para.p)
+    const again = fresh.paragraphs.find(x => x.file === para.file && x.fileP === para.fileP)
     if (!again || norm(again.text) !== norm(para.text) || norm(para.text) !== norm(original)) {
       throw new ToolError(
         `그 문단이 그사이 바뀌었거나 original 이 지금 글과 다릅니다 (${by}). read_paragraph 로 다시 읽고 고쳐 주세요. 바꾸지 않았습니다.`
@@ -655,7 +648,7 @@ const handlers = {
 export const INSTRUCTIONS = [
   '이 서버는 Overleaf 의 논문·보고서 원고(LaTeX/Markdown)를 읽고 다듬는 글쓰기 보조용이다.',
   '순서: (1) 사용자가 붙인 링크를 resolve_project_url 에 넣어 프로젝트와 권한을 확인한다 (project_id 자리에 링크를 그대로 넣어도 된다).',
-  '(2) get_outline 으로 절 번호(3.2)와 문단 번호(P)를 본다. P 는 편집기 문단 왼쪽에 보이는 번호이고 파일마다 1부터 센다.',
+  '(2) get_outline 으로 절 번호(3.2)와 문단 번호(P)를 본다. P 는 편집기·PDF 문단 왼쪽에 보이는 번호이고 \\input 한 장절 파일까지 논문 전체에서 이어 센다.',
   '"3.2절 P2" 는 read_paragraph(section="3.2", p=2), "P5" 는 read_paragraph(p=5), "5페이지 둘째 문단" 은 locate_pdf(page=5) 의 2번째 문단이다.',
   '(3) read_paragraph 로 원문을 읽는다. (4) 고칠 때는 replace_paragraph 에 읽은 text 를 original 로 그대로 넘기고 new_text 에 새 문단을 넣는다.',
   '그 문단만 바뀐다. 그사이 사람이 고쳤으면 거절되니 다시 읽고 고친다.',
@@ -749,4 +742,31 @@ async function revokeTokens(req, res) {
   res.redirect('/paper/mcp')
 }
 
-export default { mcp, mcpGet, tokenPage: (req, res) => tokenPage(req, res), newToken, revokeTokens }
+/**
+ * GET /project/:Project_id/paper/manuscript (편집기): 원고 글 전체와 루트 문서.
+ * 편집기·PDF 가 이것으로 buildOutline 을 똑같이 돌려 논문 전체 문단 번호(P)를 MCP 와 맞춘다.
+ */
+async function manuscript(req, res) {
+  const projectId = req.params.Project_id
+  const project = await ProjectGetter.promises.getProject(projectId, { rootFolder: 1, rootDoc_id: 1 })
+  const { docs: entities } = ProjectEntityHandler.getAllEntitiesFromProject(project)
+  const all = await docsOf(projectId)
+  const docs = {}
+  for (const [path, doc] of Object.entries(all)) {
+    // 문단이 없는 파일(참고문헌·클래스·스타일)은 보내지 않는다
+    if (/\.(bib|cls|bst|sty|clo|bbx|cbx|def|cfg)$/i.test(path)) continue
+    docs[path] = (doc.lines || []).join('\n')
+  }
+  const root = entities.find(d => String(d.doc._id) === String(project.rootDoc_id))?.path ?? null
+  const docIds = Object.fromEntries(entities.filter(d => docs[d.path] != null).map(d => [d.path, String(d.doc._id)]))
+  res.json({ root, docs, docIds })
+}
+
+export default {
+  mcp,
+  mcpGet,
+  tokenPage: (req, res) => tokenPage(req, res),
+  newToken,
+  revokeTokens,
+  manuscript: (req, res, next) => manuscript(req, res).catch(next),
+}

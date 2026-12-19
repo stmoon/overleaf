@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom'
 import { getJSON, postJSON } from '@/infrastructure/fetch-json'
 import { useDetachCompileContext } from '@/shared/context/detach-compile-context'
 import { useProjectContext } from '@/shared/context/project-context'
-import { PdfReader, Wrapper } from '../util/pdf-reader'
+import { NumberStatus, PdfReader, Wrapper } from '../util/pdf-reader'
+import { onParagraphNumbers, paragraphNumbersShown } from '../util/paragraph-numbers'
 
 type FullWrapper = Wrapper & {
   url?: string
@@ -37,6 +38,10 @@ export default function PdfReadingHelp() {
   const [lang, setLang] = useState<Lang>('en')
   const [enabled, setEnabled] = useState<boolean | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [numbers, setNumbers] = useState<NumberStatus>({ phase: 'indexing' })
+  const [numbersShown, setNumbersShown] = useState(paragraphNumbersShown())
+
+  useEffect(() => onParagraphNumbers(() => setNumbersShown(paragraphNumbersShown())), [])
 
   // PDF 뷰어는 다시 만들어질 수 있다: 바뀌면 새로 붙는다
   useEffect(() => {
@@ -54,7 +59,7 @@ export default function PdfReadingHelp() {
 
   useEffect(() => {
     if (!wrapper) return
-    const r = new PdfReader(wrapper)
+    const r = new PdfReader(wrapper, setNumbers)
     return () => r.destroy()
   }, [wrapper])
 
@@ -186,6 +191,7 @@ export default function PdfReadingHelp() {
         <input type="checkbox" checked={Boolean(enabled)} onChange={toggleAuto} disabled={enabled == null} />
         한글 PDF 자동 생성{compiling && enabled ? ' (컴파일 중…)' : ''}
       </label>
+      {numbersShown && <NumberChip s={numbers} />}
       {message && (
         <div
           style={{
@@ -200,5 +206,59 @@ export default function PdfReadingHelp() {
       )}
     </div>,
     host
+  )
+}
+
+/** PDF 문단 번호가 어디까지 됐는지: 찾는 중 / 몇 개 붙였는지와 기준 파일 */
+function NumberChip({ s }: { s: NumberStatus }) {
+  let text: string
+  let title: string
+  let busy = false
+  if (s.phase === 'indexing') {
+    busy = true
+    text = '문단 위치 찾는 중…'
+    title = '새 PDF 의 글을 읽어 원고 문단과 맞추고 있습니다. 끝나면 문단 번호(P1, P2, …)가 붙습니다.'
+  } else if (s.phase === 'failed') {
+    text = '문단 번호 없음 (PDF 글을 읽지 못함)'
+    title = '이 PDF 에서 글을 뽑지 못해 문단 번호를 붙일 수 없습니다.'
+  } else if (!s.whole) {
+    // 원고 전체를 아직 못 받았다: 열린 파일 문단만
+    busy = true
+    const file = s.file || '열린 파일'
+    text = `문단 ${s.found}/${s.total} · ${file}만 (원고 전체 불러오는 중…)`
+    title = '논문 전체 원고를 받아 장절 파일까지 번호를 이어 세는 중입니다. 그동안은 열린 파일의 문단만 표시합니다.'
+  } else {
+    const missing = s.total - s.found
+    text =
+      s.total === 0
+        ? '본문 문단 없음'
+        : `문단 ${s.found}/${s.total} · 논문 전체` + (missing > 0 ? ` (${missing}개 PDF 에서 못 찾음)` : '')
+    title =
+      '문단 번호는 루트 문서에서 \\input 한 장절 파일까지 컴파일 순서대로 논문 전체에서 이어 셉니다.\n' +
+      '편집기·장절 구조 패널·MCP(get_outline, read_paragraph)의 P 번호와 같습니다.\n' +
+      '다른 파일의 번호를 누르면 그 파일을 열어 그 문단으로 갑니다.\n' +
+      (missing > 0 ? '못 찾은 문단은 PDF 글과 원고 문장이 많이 달라(그림·표·수식만 있는 문단 등) 위치를 정하지 못한 것입니다.\n' : '') +
+      'Ctrl+Alt+P 로 번호를 숨길 수 있습니다.'
+  }
+  return (
+    <div
+      title={title}
+      aria-live="polite"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '3px 10px',
+        borderRadius: 999,
+        background: 'rgba(255,255,255,.95)',
+        boxShadow: '0 1px 4px rgba(0,0,0,.25)',
+        font: '12px "Pretendard", "Noto Sans KR", sans-serif',
+        color: s.phase === 'failed' ? '#92400e' : '#5b21b6',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {busy && <span className="paper-pnum-spin" aria-hidden="true" />}
+      {text}
+    </div>
   )
 }

@@ -130,7 +130,7 @@ Claude Code·Claude Desktop 이 이 Overleaf 에 MCP 로 바로 붙는다
 | 도구 | 하는 일 |
 |---|---|
 | `resolve_project_url` | 프로젝트 링크 → id·이름·내 권한·루트 문서. 다른 도구의 `project_id` 에도 링크를 그대로 넣어도 된다 |
-| `get_outline` | 절 번호(1, 3.2, A)·제목, 문단마다 P 번호(편집기와 같다, 파일마다 1부터)·절 안 번호·줄 범위. `\input`·`\include` 를 따라간다 |
+| `get_outline` | 절 번호(1, 3.2, A)·제목, 문단마다 P 번호(편집기·PDF 와 같다, `\input` 파일까지 논문 전체에서 이어 센다)·절 안 번호·줄 범위. `\input`·`\include` 를 따라간다 |
 | `read_paragraph` | `{section:"3.2", p:2}` / `{section, local}` / `{p, file}` 로 문단 원문 |
 | `replace_paragraph` | 문단만 바꾼다. `original`(읽은 글)이 지금 글과 다르면 거절(그사이 사람이 고친 경우) |
 | `locate_pdf` | PDF 쪽(과 높이 y) → 그 쪽의 문단들을 읽는 순서로 (컴파일 후 서버 SyncTeX) |

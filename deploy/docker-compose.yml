@@ -37,6 +37,8 @@ services:
       EMAIL_CONFIRMATION_DISABLED: "true"
       OVERLEAF_BEHIND_PROXY: ${OVERLEAF_BEHIND_PROXY:-false}
       OVERLEAF_SECURE_COOKIE: ${OVERLEAF_SECURE_COOKIE:-false}
+      # 로그인 쿠키 서명 값. 비우면 컨테이너를 새로 만들 때마다 무작위로 바뀌어 모두 로그아웃된다
+      OVERLEAF_SESSION_SECRET: ${OVERLEAF_SESSION_SECRET:-}
       # 논문 작성 기능
       AI_GATEWAY_URL: http://ai-gateway:3080
       AI_GATEWAY_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN 을 .env 에 설정하세요}

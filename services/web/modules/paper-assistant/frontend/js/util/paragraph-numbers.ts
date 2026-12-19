@@ -1,5 +1,6 @@
-// 문단 번호 (P1, P2, …): 편집기에 열린 파일의 본문 문단을 앞에서부터 센다.
-//  - 편집기·PDF·장절 구조 패널이 모두 sourceParagraphs 순서를 쓰므로 같은 문단은 같은 번호다
+// 문단 번호 (P1, P2, …): 논문 전체에서 이어 센다 (\input 한 장절 파일 포함, util/paper-numbering.ts).
+//  - 편집기·PDF·장절 구조 패널·MCP 가 모두 같은 번호를 쓴다
+//  - 다른 파일의 문단 번호를 누르면 그 파일을 열어 그 문단으로 간다
 //  - 번호를 누르면 편집기와 PDF 가 함께 그 문단으로 간다
 //  - Ctrl+Alt+P 로 보이기·숨기기 (브라우저에 기억)
 import { useEffect } from 'react'
@@ -7,14 +8,21 @@ import { EditorSelection, Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { editorBridge } from './editor-bridge'
 import { sourceParagraphs } from './source-index'
+import {
+  isOpenFile,
+  numberInOpenFile,
+  onNumbering,
+  openParagraphFile,
+  paperParagraph,
+} from './paper-numbering'
 
 export const PARA_GOTO_EVENT = 'paper:goto-paragraph'
 export type ParaGotoDetail = { n: number; origin: 'editor' | 'pdf' | 'panel' }
 
-/** 문단 시작 위치 → 번호 (1부터, 본문 문단이 아니면 null) */
+/** 문단 시작 위치 → 논문 번호 (본문 문단이 아니면 null) */
 export function paragraphNumber(doc: Text, from: number) {
   const i = sourceParagraphs(doc).findIndex(p => p.from === from)
-  return i < 0 ? null : i + 1
+  return i < 0 ? null : numberInOpenFile(i)
 }
 
 /** 편집기에서 사람이 커서를 옮기거나 글을 고르면 (PDF 를 그 문장으로 옮긴다) */
@@ -29,15 +37,20 @@ export function centerOn(from: number, to: number = from) {
   return EditorView.scrollIntoView(range, { y: 'center' })
 }
 
-/** 번호 → 문단 */
+/** 논문 번호 → 열린 파일 안의 문단 (다른 파일의 문단이면 null) */
 export function paragraphByNumber(doc: Text, n: number) {
-  return sourceParagraphs(doc)[n - 1] ?? null
+  const p = paperParagraph(n)
+  if (!p || !isOpenFile(p.file)) return null
+  return sourceParagraphs(doc)[p.local] ?? null
 }
 
 /** 번호로 가기: 누른 쪽이 아닌 편집기·PDF 를 그 문단으로 옮긴다 */
 export function gotoParagraph(n: number, origin: ParaGotoDetail['origin']) {
   const view = editorBridge.getView()
-  if (view && origin !== 'editor') {
+  const target = paperParagraph(n)
+  // 다른 파일의 문단이면 그 파일을 그 줄에서 연다. 열린 파일이면 그 문단을 고른다
+  const opened = origin !== 'editor' && target != null && openParagraphFile(target)
+  if (view && origin !== 'editor' && !opened) {
     const p = paragraphByNumber(view.state.doc, n)
     if (p) {
       view.dispatch({
@@ -62,6 +75,9 @@ let shown = (() => {
 const listeners = new Set<() => void>()
 
 export const paragraphNumbersShown = () => shown
+
+// 원고를 새로 받았거나 열린 파일이 바뀌면 번호가 달라지니 다시 그리게 한다
+onNumbering(() => listeners.forEach(fn => fn()))
 
 export function onParagraphNumbers(fn: () => void) {
   listeners.add(fn)
