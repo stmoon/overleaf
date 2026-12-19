@@ -1,11 +1,21 @@
 // 편집기에 Git 비교 기준(마지막 커밋 또는 Git 패널에서 고른 커밋)과 달라진 곳을 보인다 (Code·Visual 모두).
-//  - 바뀐 것이 있는 문장(본문 밖은 줄)에 배경색만 칠한다. 지운 글을 끼워 보이지 않는다
+//  - 바뀐 단어만 칠한다: 새로 넣은 글은 녹색, 고친 글은 노란색, 지운 곳은 빨간 세로선 (지운 글을 끼워 보이지는 않는다)
+//  - 왼쪽 띠는 바뀐 글이 있는 화면 줄에만 (원고 한 줄이 문단 전체여도 그 문단 전체에 붙지 않는다)
 //  - 줄 번호를 누르고 있는 동안 그 문단(빈 줄로 나뉜 덩어리)의 예전 글을 보이고, 떼면 지금 글로 돌아온다
 //  - 비교 기준은 기준 커밋. 커밋하면 기준이 새 커밋이 되어 색이 사라진다 (git-base.ts)
 //  - 띄어쓰기·줄바꿈 차이는 무시한다 (단어·문장부호 단위로 비교)
 // 기준 글은 편집기 안에 붙는 git-changes-bridge.tsx 가 받아 넣는다.
-import { Extension, Range, StateEffect, StateField, Text } from '@codemirror/state'
-import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view'
+import { EditorSelection, Extension, Range, StateEffect, StateField, Text } from '@codemirror/state'
+import {
+  Decoration,
+  DecorationSet,
+  EditorView,
+  layer,
+  RectangleMarker,
+  ViewPlugin,
+  ViewUpdate,
+  WidgetType,
+} from '@codemirror/view'
 import { diffArrays } from 'diff'
 import { paragraphsOf } from '../util/prep-text'
 
@@ -34,10 +44,12 @@ export function tokenize(text: string, offset = 0): Token[] {
 const MAX_TOKENS = 200000
 const MAX_EDITS = 20000
 
-/** 비교 결과: 지금 글에서 바뀐 범위(문장·줄), 바뀐 줄, 지금 조각 → 기준 조각 대응 */
+export type ChangeKind = 'add' | 'mod' | 'del'
+
+/** 비교 결과: 지금 글에서 바뀐 범위(단어 단위), 바뀐 줄, 지금 조각 → 기준 조각 대응 */
 export type GitChanges = {
-  /** 배경을 칠할 범위 (지금 글 위치, 겹치지 않고 정렬됨) */
-  ranges: { from: number; to: number }[]
+  /** 칠할 범위 (지금 글 위치, 정렬됨). add: 새로 넣은 글, mod: 고친 글, del: 지운 자리(한 점) */
+  ranges: { from: number; to: number; kind: ChangeKind }[]
   /** 바뀐 것이 있는 줄 번호 (1부터) */
   lines: Set<number>
   oldTok: Token[]
@@ -62,60 +74,48 @@ export function computeChanges(doc: Text, baseText: string): GitChanges | null {
   if (!parts) return null
   const oldAt: number[] = []
   const removed = new Set<number>()
-  // 바뀐 자리 (지금 글 위치): 넣은 조각은 [from, to], 지운 곳은 그 자리 한 점
-  const spots: { from: number; to: number }[] = []
+  // 바뀐 자리 (지금 글 위치): 넣은 조각은 [from, to] (지운 것과 붙어 있으면 고친 것), 지운 곳만 있으면 그 자리 한 점
+  const spots: { from: number; to: number; kind: ChangeKind }[] = []
   let oi = 0
   let ni = 0
-  for (const p of parts) {
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k]
     const n = p.count ?? p.value.length
+    const next = parts[k + 1]
+    const prev = parts[k - 1]
     if (p.added) {
-      for (let k = 0; k < n; k++) oldAt[ni + k] = oi
-      spots.push({ from: newTok[ni].from, to: newTok[ni + n - 1].to })
+      for (let j = 0; j < n; j++) oldAt[ni + j] = oi
+      const paired = !!(prev?.removed || next?.removed)
+      spots.push({ from: newTok[ni].from, to: newTok[ni + n - 1].to, kind: paired ? 'mod' : 'add' })
       ni += n
     } else if (p.removed) {
-      for (let k = 0; k < n; k++) removed.add(oi + k)
-      // 지운 곳: 앞 조각 끝 (맨 앞이면 다음 조각 앞)
-      const at = ni > 0 ? newTok[ni - 1].to : newTok.length ? newTok[0].from : 0
-      spots.push({ from: at, to: at })
+      for (let j = 0; j < n; j++) removed.add(oi + j)
+      // 바로 옆에 넣은 글이 있으면 그것이 "고친 글" 이 된다. 지우기만 했으면: 앞 조각 끝 (맨 앞이면 다음 조각 앞)
+      if (!(prev?.added || next?.added)) {
+        const at = ni > 0 ? newTok[ni - 1].to : newTok.length ? newTok[0].from : 0
+        spots.push({ from: at, to: at, kind: 'del' })
+      }
       oi += n
     } else {
-      for (let k = 0; k < n; k++) oldAt[ni + k] = oi + k
+      for (let j = 0; j < n; j++) oldAt[ni + j] = oi + j
       oi += n
       ni += n
     }
   }
   oldAt[newTok.length] = oldTok.length
 
-  // 바뀐 자리 → 그 자리를 품은 문장 (본문 문장이 아니면 그 줄)
-  const sentences = paragraphsOf(nowText).flatMap(p => p.sentences.map(s => ({ from: s.from, to: s.to })))
-  const raw: { from: number; to: number }[] = []
-  const lines = new Set<number>()
-  let si = 0
+  // 같은 종류가 공백만 사이에 두고 이어지면 하나로
   spots.sort((a, b) => a.from - b.from)
+  const ranges: GitChanges['ranges'] = []
   for (const s of spots) {
-    while (si < sentences.length && sentences[si].to < s.from) si++
-    const hit = sentences.slice(si).find(x => x.from <= s.to && s.from <= x.to)
-    let from: number
-    let to: number
-    if (hit) {
-      from = hit.from
-      to = hit.to
-      // 문장 밖으로 걸친 넣은 글도 함께
-      from = Math.min(from, s.from)
-      to = Math.max(to, s.to)
-    } else {
-      from = doc.lineAt(s.from).from
-      to = doc.lineAt(s.to).to
-    }
-    raw.push({ from, to })
-    for (let l = doc.lineAt(from).number, e = doc.lineAt(to).number; l <= e; l++) lines.add(l)
-  }
-  raw.sort((a, b) => a.from - b.from)
-  const ranges: { from: number; to: number }[] = []
-  for (const r of raw) {
     const last = ranges[ranges.length - 1]
-    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to)
-    else ranges.push({ ...r })
+    if (last && last.kind === s.kind && s.kind !== 'del' && !nowText.slice(last.to, s.from).trim()) {
+      last.to = Math.max(last.to, s.to)
+    } else ranges.push({ ...s })
+  }
+  const lines = new Set<number>()
+  for (const r of ranges) {
+    for (let l = doc.lineAt(r.from).number, e = doc.lineAt(r.to).number; l <= e; l++) lines.add(l)
   }
   return { ranges, lines, oldTok, newTok, oldAt, removed }
 }
@@ -144,18 +144,61 @@ export function oldTextFor(changes: GitChanges, baseText: string, from: number, 
 
 // ---- 꾸밈 ----
 
-const changedMark = Decoration.mark({ class: 'paper-git-changed' })
-const changedLine = Decoration.line({ class: 'paper-git-line' })
+const changedMark = Decoration.mark({ class: 'paper-git-changed', kind: 'mod' })
+const addedMark = Decoration.mark({ class: 'paper-git-added', kind: 'add' })
+
+class DeletedWidget extends WidgetType {
+  eq() {
+    return true
+  }
+
+  toDOM() {
+    const el = document.createElement('span')
+    el.className = 'paper-git-deleted'
+    el.title = '여기서 글을 지웠습니다 (줄 번호를 누르고 있으면 예전 글)'
+    return el
+  }
+}
+const deletedMark = Decoration.widget({ widget: new DeletedWidget(), side: 1, kind: 'del' })
 
 export function buildChanges(doc: Text, changes: GitChanges | null): DecorationSet {
   if (!changes) return Decoration.none
   const out: Range<Decoration>[] = []
   for (const r of changes.ranges) {
-    if (r.to > r.from) out.push(changedMark.range(r.from, r.to))
+    if (r.kind === 'del') out.push(deletedMark.range(r.from))
+    else if (r.to > r.from) out.push((r.kind === 'add' ? addedMark : changedMark).range(r.from, r.to))
   }
-  for (const ln of changes.lines) out.push(changedLine.range(doc.line(ln).from))
   return Decoration.set(out, true)
 }
+
+// ---- 왼쪽 띠: 바뀐 글이 있는 화면 줄에만 (원고 한 줄 = 문단 전체여도 그 문단 전체가 아니라) ----
+
+const barLayer = layer({
+  above: false,
+  class: 'paper-git-bars',
+  update: u => u.docChanged || u.viewportChanged || u.geometryChanged || u.transactions.some(t => t.effects.length > 0),
+  markers(view) {
+    const deco = view.state.field(changesField).deco
+    const out: RectangleMarker[] = []
+    const seen = new Set<string>()
+    const { from: vf, to: vt } = view.viewport
+    deco.between(vf, vt, (from, to, d) => {
+      const kind = (d.spec as { kind?: ChangeKind }).kind
+      if (!kind) return
+      const lineStart = view.lineBlockAt(from).from
+      const start = RectangleMarker.forRange(view, 'x', EditorSelection.cursor(lineStart))[0]
+      if (!start) return
+      const rects = RectangleMarker.forRange(view, 'x', kind === 'del' ? EditorSelection.cursor(from) : EditorSelection.range(from, to))
+      for (const r of rects) {
+        const key = `${kind}:${Math.round(r.top)}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push(new RectangleMarker(`paper-git-bar paper-git-bar-${kind}`, start.left - 10, r.top, 3, r.height))
+      }
+    })
+    return out
+  },
+})
 
 type ChangeState = { deco: DecorationSet; changes: GitChanges | null }
 const changesEffect = StateEffect.define<GitChanges | null>()
@@ -316,10 +359,26 @@ const theme = EditorView.baseTheme({
     backgroundColor: 'rgba(250, 204, 21, .28)',
     borderRadius: '2px',
   },
-  // 바뀐 줄: 줄 번호 쪽 가는 띠 (누르면 예전 글을 볼 수 있다는 표시)
-  '.paper-git-line': {
-    boxShadow: 'inset 3px 0 0 #eab308',
+  // 새로 넣은 글: 녹색
+  '.paper-git-added': {
+    backgroundColor: 'rgba(34, 197, 94, .25)',
+    borderRadius: '2px',
   },
+  // 지운 자리: 빨간 세로선
+  '.paper-git-deleted': {
+    display: 'inline-block',
+    width: '2px',
+    height: '1.1em',
+    marginLeft: '1px',
+    marginRight: '1px',
+    verticalAlign: 'text-bottom',
+    backgroundColor: '#ef4444',
+  },
+  // 왼쪽 띠: 바뀐 글이 있는 화면 줄만
+  '.paper-git-bars .paper-git-bar': { position: 'absolute', borderRadius: '1px' },
+  '.paper-git-bar-mod': { backgroundColor: '#eab308' },
+  '.paper-git-bar-add': { backgroundColor: '#22c55e' },
+  '.paper-git-bar-del': { backgroundColor: '#ef4444' },
   '.cm-lineNumbers .cm-gutterElement': {
     cursor: 'default',
   },
@@ -340,4 +399,4 @@ const theme = EditorView.baseTheme({
   },
 })
 
-export const gitChanges: Extension = [baseField, changesField, oldField, recompute, holdOld, theme]
+export const gitChanges: Extension = [baseField, changesField, oldField, barLayer, recompute, holdOld, theme]
