@@ -23,11 +23,20 @@ function place() {
     box.style.display = 'none'
     return
   }
+  let left = r.left
+  let right = r.right
+  // 편집기 안에 붙은 검토 패널(코멘트 사이드바)은 테두리 밖으로 뺀다
+  const panel = marked?.querySelector('.review-panel-container .review-panel-inner, .review-panel-container')
+  const pr = panel?.getBoundingClientRect()
+  if (pr && pr.width > 4 && pr.height > 4) {
+    if (pr.left <= left + 4 && pr.right < right) left = Math.max(left, pr.right)
+    else if (pr.right >= right - 4 && pr.left > left) right = Math.min(right, pr.left)
+  }
   Object.assign(box.style, {
     display: 'block',
-    left: `${r.left}px`,
+    left: `${left}px`,
     top: `${r.top}px`,
-    width: `${r.width}px`,
+    width: `${right - left}px`,
     height: `${r.height}px`,
   })
 }

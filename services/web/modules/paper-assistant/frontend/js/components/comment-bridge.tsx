@@ -3,8 +3,9 @@
 //      PDF 에서 글을 끌어 골랐거나 문장을 눌러 두었으면 → 원고의 그 글(문장)에
 //      편집기에서 글을 골랐으면 → 그 글에, 아니면 커서가 있는 문장에
 //  - 열린 문서의 풀리지 않은 코멘트 위치를 PDF 쪽에 알려 노란색으로 칠하게 한다
-//  - PDF 의 코멘트 칠을 누르면 편집기에서 그 코멘트로 가고 검토 패널을 연다
-import { useEffect } from 'react'
+//  - PDF 의 코멘트 칠을 누르면 왼쪽 검토 사이드바에서 그 코멘트를 연다.
+//    PDF 만 보는 전체 화면이면 편집기 화면으로 넘기지 않고 원고·PDF 나란히 보기로 바꿔 PDF 를 계속 보이게 한다
+import { useCallback, useEffect } from 'react'
 import { useRangesContext } from '@/features/review-panel/context/ranges-context'
 import { useThreadsContext } from '@/features/review-panel/context/threads-context'
 import useReviewPanelLayout from '@/features/review-panel/hooks/use-review-panel-layout'
@@ -38,7 +39,7 @@ export default function CommentBridge() {
   const threads = useThreadsContext()
   const { openReviewPanel } = useReviewPanelLayout()
   const { setView } = useReviewPanelViewActionsContext()
-  const { pdfLayout, view: layoutView, setView: setLayoutView } = useLayoutContext()
+  const { pdfLayout, view: layoutView, setView: setLayoutView, changeLayout } = useLayoutContext()
 
   // 풀리지 않은 코멘트 위치 → PDF
   useEffect(() => {
@@ -146,22 +147,29 @@ export default function CommentBridge() {
     }
   }, [pdfLayout, layoutView, setLayoutView])
 
-  // PDF 의 코멘트 칠을 눌렀을 때
-  useEffect(() => {
-    const onOpen = (e: Event) => {
-      const { from, to } = (e as CustomEvent<OpenCommentDetail>).detail
+  // 왼쪽 검토 사이드바에서 그 코멘트를 연다.
+  //  PDF 만 보는 전체 화면이면 원고·PDF 나란히 보기로 바꾼다 (PDF 는 그대로 보이고, 검토 사이드바는 원고 옆에 붙어 있다)
+  const openInEditor = useCallback(
+    ({ from, to }: { from: number; to: number }) => {
       const view = editorBridge.getView()
       if (!view) return
-      if (pdfLayout === 'flat' && layoutView === 'pdf') setLayoutView('editor')
+      if (pdfLayout === 'flat' && layoutView === 'pdf') changeLayout('sideBySide')
       openReviewPanel()
       setView('cur_file')
       view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
       view.focus()
-    }
+    },
+    [openReviewPanel, setView, pdfLayout, layoutView, changeLayout]
+  )
+
+  // PDF 의 코멘트 칠을 눌렀을 때
+  useEffect(() => {
+    const onOpen = (e: Event) => openInEditor((e as CustomEvent<OpenCommentDetail>).detail)
     window.addEventListener(OPEN_COMMENT_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_COMMENT_EVENT, onOpen)
-  }, [openReviewPanel, setView, pdfLayout, layoutView, setLayoutView])
+  }, [openInEditor])
 
   return null
 }
+
 
