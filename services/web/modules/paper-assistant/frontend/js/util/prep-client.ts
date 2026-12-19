@@ -133,6 +133,40 @@ function contextParagraphs(paragraphs: string[][], todo: Set<string>) {
   return [...keep].sort((a, b) => a - b).map(i => paragraphs[i])
 }
 
+const liveMeaning = new Map<string, Promise<string>>()
+
+/** 이미 받아 둔 문단 의미 해석 (없으면 undefined) */
+const doneMeaning = new Map<string, string>()
+export const paragraphMeaningReady = (paragraph: string) => doneMeaning.get(paragraph)
+
+/**
+ * 문단 의미 해석: 문단 전체가 무슨 말인지 풀어 쓴 한국어 (한 번 물은 것은 기억).
+ * context: 앞 문단 — 흐름을 잇는 데만 쓴다
+ */
+export function paragraphMeaning(paragraph: string, context = ''): Promise<string> {
+  const ready = doneMeaning.get(paragraph)
+  if (ready) return Promise.resolve(ready)
+  let p = liveMeaning.get(paragraph)
+  if (!p) {
+    p = (async () => {
+      const provider = await usableProvider()
+      const r = await aiApi.define({
+        provider,
+        kind: 'explain',
+        word: '-',
+        sentence: paragraph,
+        ...(context ? { context } : {}),
+      })
+      const text = r.text.trim()
+      doneMeaning.set(paragraph, text)
+      return text
+    })()
+    p.catch(() => liveMeaning.delete(paragraph))
+    liveMeaning.set(paragraph, p)
+  }
+  return p
+}
+
 /**
  * 문장 번역: 미리 준비한 것, 없으면 바로 물어 본다 (한 번 물은 것은 기억).
  * context: 그 문장이 든 문단(과 앞 문단) — 대명사·생략을 풀게 함께 보낸다

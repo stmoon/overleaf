@@ -11,6 +11,7 @@ import {
   buildDefinePrompt,
   buildMeaningPrompt,
   buildTranslatePrompt,
+  buildParagraphMeaningPrompt,
   buildRewritePrompt,
   stripWrappingFence,
 } from './lib/prompts.js'
@@ -178,6 +179,17 @@ function validateRewrite(body) {
 
 function validateDefine(body) {
   const c = common(body)
+  if (body.kind === 'explain') {
+    const paragraph = reqString(body, 'sentence')
+    if (paragraph.length > 8000) bad('sentence must be at most 8000 characters')
+    const context = optString(body, 'context')
+    if (context && context.length > 8000) bad('context must be at most 8000 characters')
+    return {
+      ...c,
+      prompt: buildParagraphMeaningPrompt({ paragraph: paragraph.trim(), context: context?.trim() || undefined }),
+      postprocess: t => t.trim(),
+    }
+  }
   if (body.kind === 'translate') {
     const sentence = reqString(body, 'sentence')
     if (sentence.length > 2000) bad('sentence must be at most 2000 characters')

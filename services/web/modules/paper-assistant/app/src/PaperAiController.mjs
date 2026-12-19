@@ -97,7 +97,9 @@ async function rewrite(req, res, next) {
 
 async function define(req, res, next) {
   const { word, sentence, brief, kind, context } = req.body || {}
-  const translate = kind === 'translate'
+  // explain: 문단 의미 해석 (sentence 자리에 문단 전체)
+  const explain = kind === 'explain'
+  const translate = kind === 'translate' || explain
   if (translate && (typeof sentence !== 'string' || !sentence.trim())) {
     return res.status(400).json({ error: '문장이 필요합니다.' })
   }
@@ -109,10 +111,10 @@ async function define(req, res, next) {
       body: {
         provider: provider(req.body.provider),
         word: translate ? '-' : word,
-        sentence: clip(sentence, 2000),
+        sentence: clip(sentence, explain ? 8000 : 2000),
         brief: brief === true,
         // 번역: 문장이 든 문단(과 앞 문단)을 문맥으로 함께 넘긴다
-        ...(translate ? { kind: 'translate', context: clip(context, 8000) } : {}),
+        ...(translate ? { kind: explain ? 'explain' : 'translate', context: clip(context, 8000) } : {}),
         ...identity(req),
       },
       timeout: 60_000,

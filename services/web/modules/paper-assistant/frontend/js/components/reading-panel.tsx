@@ -9,7 +9,14 @@ import { useLayoutContext } from '@/shared/context/layout-context'
 import { editorBridge } from '../util/editor-bridge'
 import { useActivePane } from '../util/active-pane'
 import { centerOn, gotoParagraph, useParagraphNumbersToggle } from '../util/paragraph-numbers'
-import { onPrepChange, prepStatus, sentencePrep, translationOf } from '../util/prep-client'
+import {
+  onPrepChange,
+  paragraphMeaning,
+  paragraphMeaningReady,
+  prepStatus,
+  sentencePrep,
+  translationOf,
+} from '../util/prep-client'
 import { paragraphAt, paragraphContext, SourceParagraph } from '../util/prep-text'
 import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { sourceParagraphs } from '../util/source-index'
@@ -354,6 +361,36 @@ export default function ReadingPanel() {
   const paragraph: SourceParagraph | null =
     view && pos != null ? paragraphAt(sourceParagraphs(view.state.doc), pos) : null
 
+  // 문단 의미 해석: 문단 원문(과 앞 문단)으로 묻는다. 고치는 중에는 잠깐 기다렸다가 묻는다
+  const paraSource = view && paragraph ? view.state.sliceDoc(paragraph.from, paragraph.to) : ''
+  const prevSource = (() => {
+    if (!view || !paragraph) return ''
+    const all = sourceParagraphs(view.state.doc)
+    const prev = all[all.indexOf(paragraph) - 1]
+    return prev ? view.state.sliceDoc(prev.from, prev.to) : ''
+  })()
+  const [meaning, setMeaning] = useState<{ src: string; text: string; error?: boolean } | null>(null)
+  useEffect(() => {
+    if (!open || outline || !paraSource.trim()) return
+    const ready = paragraphMeaningReady(paraSource)
+    if (ready) {
+      setMeaning({ src: paraSource, text: ready })
+      return
+    }
+    let alive = true
+    const t = window.setTimeout(() => {
+      paragraphMeaning(paraSource, prevSource).then(
+        text => alive && setMeaning({ src: paraSource, text }),
+        err => alive && setMeaning({ src: paraSource, text: `⚠ ${errorMessage(err)}`, error: true })
+      )
+    }, 600)
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [open, outline, paraSource, prevSource])
+  const meaningText = meaning && meaning.src === paraSource ? meaning : null
+
   function toggle() {
     setOpen(o => {
       save(OPEN_KEY, !o)
@@ -461,7 +498,7 @@ export default function ReadingPanel() {
           flex: 'none',
         }}
       >
-        <b style={{ fontWeight: 600 }}>{outline ? '장절 구조' : '문단 해석'}</b>
+        <b style={{ fontWeight: 600 }}>{outline ? '장절 구조' : '문단 해석 (의미 해석)'}</b>
         <span style={{ flex: 1 }} />
         {status && (
           <span title={st?.error || undefined} style={{ color: C.accent, fontSize: 12 }}>
@@ -597,6 +634,20 @@ export default function ReadingPanel() {
             </div>
           )}
           {!outline && !notFound && paragraph && (
+            <div style={{ margin: '2px 0 6px', color: C.tr, fontSize: 14.5, lineHeight: 1.8 }}>
+              {meaningText ? (
+                <MathText
+                  text={meaningText.error ? meaningText.text : withRealRefs(paraSource, meaningText.text)}
+                  style={meaningText.error ? { color: C.dim, fontSize: 12.5 } : undefined}
+                />
+              ) : (
+                <span style={{ color: C.dim, fontSize: 12.5 }}>문단의 뜻을 풀어 쓰는 중…</span>
+              )}
+            </div>
+          )}
+          {!outline && !notFound && paragraph && (
+            <details style={{ marginTop: 4 }}>
+              <summary style={{ cursor: 'pointer', color: C.dim, fontSize: 12.5 }}>문장별 번역</summary>
             <p style={{ margin: '2px 0', color: C.tr, fontSize: 14.5, lineHeight: 1.8 }}>
               {view && (() => {
                 const i = sourceParagraphs(view.state.doc).indexOf(paragraph)
@@ -657,6 +708,7 @@ export default function ReadingPanel() {
                 )
               })}
             </p>
+            </details>
           )}
         </div>
       )}

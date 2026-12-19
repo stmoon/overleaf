@@ -87,6 +87,34 @@ export function buildTranslatePrompt({ sentence, context }) {
   return { system, messages: [{ role: 'user', content: user }] }
 }
 
+// 문단 의미 해석 (kind "explain"): 문장별 직역이 아니라, 문단 전체가 무슨 말을 하는지 한 번 읽고 알 수 있게 풀어 쓴다.
+// context(선택): 앞 문단 — 흐름을 잇는 데만 쓴다
+export function buildParagraphMeaningPrompt({ paragraph, context }) {
+  const system =
+    BASE_SYSTEM +
+    '\n\nExplain in Korean what the given paragraph of an English academic paper means, so that a Korean ' +
+    'graduate student understands it on the first read. This is an interpretation of the meaning, not a ' +
+    'sentence-by-sentence translation:\n' +
+    '  * First grasp the point of the whole paragraph: what problem or situation it describes, what it ' +
+    'claims or does, why, and how it connects to the previous paragraph if one is given. Then write that ' +
+    'flow in natural Korean prose, reordering and merging sentences freely.\n' +
+    '  * Make the logic explicit (e.g. "즉", "그래서", "반면", "이를 위해") where the English leaves it implicit. ' +
+    'When a technical term or acronym is central, add a short Korean gloss in parentheses the first time ' +
+    '(e.g. "어드미턴스 제어(admittance control, 힘에 따라 움직임을 조절하는 제어)").\n' +
+    '  * Stay faithful: do not add claims, results, numbers or opinions that are not in the paragraph, and ' +
+    'do not drop any claim, condition or number that is there. Keep it about as long as the paragraph or ' +
+    'shorter; plain prose, no headings, no bullet lists, no preamble such as "이 문단은".\n' +
+    KO_STYLE +
+    '\n' +
+    KO_MARKUP +
+    '\nIn this task omit citation marks entirely instead of numbering them. ' +
+    'Output the interpretation only.'
+  let user = ''
+  if (context) user += `<previous_paragraph>\n${context}\n</previous_paragraph>\n\n`
+  user += `<paragraph>\n${paragraph}\n</paragraph>`
+  return { system, messages: [{ role: 'user', content: user }] }
+}
+
 export function buildDefinePrompt({ word, sentence }) {
   const system =
     BASE_SYSTEM +

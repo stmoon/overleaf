@@ -164,7 +164,7 @@ export const aiApi = {
     word: string
     sentence?: string
     brief?: boolean
-    kind?: 'translate'
+    kind?: 'translate' | 'explain'
     context?: string
   }) => postJSON<AiResult>(`${base('ai')}/define`, { body }),
   prep: () => getJSON<PrepData>(`${base('ai')}/prep`),
