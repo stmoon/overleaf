@@ -20,6 +20,8 @@ export type PdfIndex = {
   text: string
   /** pages[쪽-1][조각 번호] = 그 조각이 문서 글에서 시작하는 위치 */
   pages: number[][]
+  /** fonts[쪽-1][조각 번호] = 그 조각의 PDF 글꼴 이름 (pdf.js 가 같은 이름으로 브라우저에 올린다) */
+  fonts: string[][]
   sentences: PdfSentence[]
   words: string[]
 }
@@ -47,6 +49,7 @@ function isReadable(key: string) {
 export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
   let text = ''
   const pages: number[][] = []
+  const fonts: string[][] = []
   // 줄마다 가장 많이 쓴 글꼴(이름+크기): 글꼴이나 크기가 바뀌는 줄(제목 → 본문)은 문장을 끊는다
   // (IEEE 처럼 제목과 초록이 같은 굵은 글꼴이면 크기로만 갈린다)
   const lines: { from: number; font: string }[] = []
@@ -62,10 +65,14 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
     const page = await doc.getPage(n)
     const content = await page.getTextContent(VIEWER_TEXT_OPTIONS)
     const starts: number[] = []
+    const pageFonts: string[] = []
     for (const item of content.items) {
       if (item.str === undefined) continue // markedContent 표시 (글 조각이 아님)
       // 빈 조각은 화면에 span 을 만들지 않는다 (pdf.js TextLayer: hasText 일 때만 붙임)
-      if (item.str !== '') starts.push(text.length)
+      if (item.str !== '') {
+        starts.push(text.length)
+        pageFonts.push(item.fontName || '')
+      }
       text += item.str
       const letters = item.str.replace(/[^A-Za-z]/g, '').length
       if (letters && item.fontName) {
@@ -78,6 +85,7 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
       }
     }
     pages.push(starts)
+    fonts.push(pageFonts)
     text += '\n\n'
     endLine()
   }
@@ -98,7 +106,7 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
     }
   }
   const words = [...new Set(wordsOf(sentenceKey(text.slice(0, end))))]
-  return { text, pages, sentences, words }
+  return { text, pages, fonts, sentences, words }
 }
 
 /** 글 조각의 글자 크기 (반 포인트 단위로 반올림: 같은 줄 안의 작은 흔들림은 같게) */

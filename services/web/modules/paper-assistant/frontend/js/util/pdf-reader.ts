@@ -375,6 +375,17 @@ export class PdfReader {
         const a = Math.max(from, starts[i]) - starts[i]
         const b = Math.min(to, starts[i] + len) - starts[i]
         if (b <= a) continue
+        // PDF 의 실제 글꼴로 글자 위치를 잰다 (글 레이어의 대신 글꼴은 글자 폭이 달라 줄 끝으로 갈수록 밀린다)
+        const exact = spanSlice(spans[i], (node as Text).data, a, b, index.fonts?.[p]?.[i])
+        if (exact) {
+          rects.push({
+            left: exact.left - base.left,
+            top: exact.top - base.top,
+            right: exact.right - base.left,
+            bottom: exact.bottom - base.top,
+          })
+          continue
+        }
         const range = document.createRange()
         range.setStart(node, a)
         range.setEnd(node, b)
@@ -902,6 +913,97 @@ export class PdfReader {
 
   onKeyUp = (e: KeyboardEvent) => {
     if (e.key === 'Control' || e.key === 'Meta') hideTip()
+  }
+}
+
+// ---- 글 조각 안 글자 위치 (PDF 글꼴로) ----
+
+let measureCtx: CanvasRenderingContext2D | null = null
+const widthCache = new Map<string, number>()
+
+function measure(font: string, s: string) {
+  const key = `${font}|${s}`
+  let w = widthCache.get(key)
+  if (w == null) {
+    measureCtx ??= document.createElement('canvas').getContext('2d')
+    if (!measureCtx) return NaN
+    measureCtx.font = font
+    w = measureCtx.measureText(s).width
+    if (widthCache.size > 20000) widthCache.clear()
+    widthCache.set(key, w)
+  }
+  return w
+}
+
+/**
+ * 글 조각(span)의 [a, b) 글자가 화면에서 차지하는 상자. PDF 글꼴이 브라우저에 올라와 있으면
+ * 그 글꼴의 글자 폭으로 재고, 양쪽 맞춤으로 늘어난 폭은 띄어쓰기마다 똑같이 나눈다
+ * (TeX 은 한 줄의 띄어쓰기를 똑같이 늘린다). 잴 수 없거나 값이 이상하면 null (대신 글꼴로 잰다)
+ */
+function spanSlice(span: HTMLElement, str: string, a: number, b: number, fontName?: string) {
+  if (!fontName || !str) return null
+  if (/rotate/.test(span.style.transform || '')) return null // 세로 글은 그대로
+  const font = `100px "${fontName}"`
+  try {
+    if (!document.fonts.check(font, str)) return null
+  } catch {
+    return null
+  }
+  const box = span.getBoundingClientRect()
+  if (box.width < 1) return null
+  // 띄어쓰기가 아닌 글자 폭 (100px 기준) 의 앞에서부터 합과 띄어쓰기 수
+  const words = str.split(/(\s+)/)
+  let nonSpace = 0
+  let spaces = 0
+  for (const w of words) {
+    if (!w) continue
+    if (/^\s+$/.test(w)) spaces += w.length
+    else nonSpace += measure(font, w)
+  }
+  if (!(nonSpace > 0)) return null
+  const scaleOf = (total: number) => box.width / total
+  // 글꼴 크기는 모르므로, 띄어쓰기 폭을 보통 폭(글꼴의 공백 폭)이라 두고 나머지를 비율로 맞춘다
+  const spaceW = measure(font, ' ')
+  let k = scaleOf(nonSpace + spaces * spaceW) // 100px → 화면 배율
+  let gap = spaceW * k // 화면에서 띄어쓰기 하나의 폭
+  // 양쪽 맞춤: 글자 폭은 글꼴 크기로 정해지고 남는 폭이 띄어쓰기로 간다.
+  // 글꼴 크기를 글 조각 높이로 어림해 글자 배율을 잡고, 남은 폭을 띄어쓰기에 나눈다
+  const fontPx = parseFloat(getComputedStyle(span).fontSize)
+  const zoom = span.offsetHeight > 0 ? box.height / span.offsetHeight : 1
+  if (fontPx > 0 && spaces > 0) {
+    const kf = (fontPx / 100) * zoom
+    const rest = box.width - nonSpace * kf
+    const g = rest / spaces
+    if (g > 0 && g < fontPx * zoom * 1.5) {
+      k = kf
+      gap = g
+    }
+  }
+  const xAt = (pos: number) => {
+    let x = 0
+    let i = 0
+    for (const w of words) {
+      if (!w) continue
+      if (i + w.length <= pos) {
+        x += /^\s+$/.test(w) ? w.length * gap : measure(font, w) * k
+        i += w.length
+        continue
+      }
+      const part = w.slice(0, pos - i)
+      x += /^\s+$/.test(w) ? part.length * gap : measure(font, part) * k
+      break
+    }
+    return x
+  }
+  const total = xAt(str.length)
+  // 잰 폭이 실제 조각 폭과 많이 다르면 글꼴 정보가 맞지 않는 것
+  if (!(Math.abs(total - box.width) <= box.width * 0.06 + 2)) return null
+  const fix = box.width / total
+  return {
+    left: box.left + xAt(a) * fix,
+    right: box.left + xAt(b) * fix,
+    top: box.top,
+    bottom: box.bottom,
   }
 }
 
