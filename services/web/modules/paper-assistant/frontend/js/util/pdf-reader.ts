@@ -329,8 +329,35 @@ export class PdfReader {
       const exact = findLoose(index.text.slice(from, to), plainOf(c.text))
       out = exact ? { from: from + exact.from, to: from + exact.to } : { from, to }
     }
+    if (!out && !sa) out = this.pdfRangeOutsideBody(c, paras)
     this.commentCache.set(key, out)
     return out
+  }
+
+  /**
+   * 본문 문장 밖(장절 제목·그림 캡션 등)에 단 코멘트: 코멘트 글을 PDF 글에서 직접 찾는다.
+   * 같은 글이 여러 곳이면 원고에서 그 뒤 첫 본문 문단의 PDF 자리 바로 앞(없으면 가장 가까운) 것
+   */
+  pdfRangeOutsideBody(c: CommentSpot, paras: SourceParagraph[]) {
+    const index = this.index!
+    const hits = findAllSpaced(index.text, plainOf(c.text))
+    if (!hits.length) return null
+    if (hits.length === 1) return hits[0]
+    let anchor: number | null = null
+    for (const p of paras) {
+      if (p.from < c.to) continue
+      for (const sen of p.sentences.slice(0, 3)) {
+        const ps = bestPdfSentence(index.sentences, sen.key)
+        if (ps) {
+          anchor = ps.from
+          break
+        }
+      }
+      if (anchor != null) break
+    }
+    if (anchor == null) return hits[hits.length - 1]
+    const before = hits.filter(h => h.to <= anchor!)
+    return before.length ? before[before.length - 1] : hits[0]
   }
 
   commentRects: { el: HTMLElement; detail: OpenCommentDetail }[] = []
@@ -1271,6 +1298,26 @@ function plainOf(latex: string) {
     .replace(/[{}~]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/**
+ * hay 에서 needle 이 나오는 곳 모두: 글자 사이 공백·줄바꿈·하이픈을 무시한다
+ * (작은 대문자 제목은 PDF 글에서 "R ELATED W ORK" 처럼 쪼개진다). 너무 짧은 글(4자 미만)은 찾지 않는다
+ */
+function findAllSpaced(hay: string, needle: string) {
+  const chars = needle.replace(/\s+/g, '').split('')
+  if (chars.length < 4 || chars.length > 400) return []
+  const re = new RegExp(
+    chars.map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?:\\s|-\\s*\\n)*'),
+    'gi'
+  )
+  const out: { from: number; to: number }[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(hay))) {
+    out.push({ from: m.index, to: m.index + m[0].length })
+    if (out.length > 50) break
+  }
+  return out
 }
 
 /** hay 에서 needle 을 찾는다: 공백·줄바꿈·줄 끝 하이픈 차이는 무시. 단어가 둘 미만이면 찾지 않는다 */
