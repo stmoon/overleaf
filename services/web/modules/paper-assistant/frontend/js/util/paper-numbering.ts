@@ -37,6 +37,7 @@ let fetching = false
 let again = false
 let cache: Numbering | null = null
 let opener: ((docId: string, line: number) => void) | null = null
+let msVersion = 0
 const listeners = new Set<() => void>()
 
 /** 원고를 새로 받았거나 열린 파일이 바뀌었을 때 */
@@ -93,6 +94,7 @@ export async function refreshNumbering() {
     if (id === projectId) {
       ms = r
       cache = null
+      msVersion++
       notify()
     }
   } catch {
@@ -187,6 +189,32 @@ export function matchOtherFile(around: string): { file: string; line: number } |
     }
   }
   return best && { file: best.file, line: best.line }
+}
+
+/** 원고를 새로 받을 때마다 바뀌는 번호 (Visual 의 \input 그림을 다시 그릴 때) */
+export function manuscriptVersion() {
+  return msVersion
+}
+
+/** 받아 둔 원고 파일 글 (없으면 null) */
+export function manuscriptText(path: string) {
+  return ms?.docs[path] ?? null
+}
+
+/** \input{이름} → 프로젝트 안 경로 (서버 PaperOutline.resolveInput 과 같다) */
+export function resolveInputPath(name: string, fromPath: string | null) {
+  if (!ms) return null
+  const clean = name.trim().replace(/^\.\//, '')
+  const dir = fromPath ? fromPath.slice(0, fromPath.lastIndexOf('/') + 1) : '/'
+  for (const base of [`/${clean}`, `${dir}${clean}`]) {
+    for (const p of [base, `${base}.tex`]) if (ms.docs[p] != null) return p
+  }
+  return null
+}
+
+/** 그 파일의 i째(0부터) 문단 → 논문 번호 (못 세면 null) */
+export function numberInFile(path: string, i: number) {
+  return numbering()?.byFile.get(path)?.[i] ?? null
 }
 
 /** 그 파일을 그 줄에서 연다. 열었으면 true */

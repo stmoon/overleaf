@@ -73,6 +73,23 @@ const clicks = EditorView.domEventHandlers({
   },
 })
 
+// 키보드로 커서를 옮기면 칠한 문장도 커서가 있는 문장으로 (PDF 도 그 문장을 따라 칠한다).
+// 마우스로 누른 것은 위 clicks 가 처리한다 (같은 문장을 다시 누르면 지우기)
+const follow = ViewPlugin.define(view => ({
+  update(u) {
+    if (!u.selectionSet || u.docChanged) return
+    if (!u.transactions.some(tr => tr.isUserEvent('select') && !tr.isUserEvent('select.pointer'))) return
+    const sel = u.state.selection.main
+    if (!sel.empty) return
+    const pos = sel.head
+    const cur = u.state.field(shown).sentence
+    if (cur && pos >= cur.from && pos <= cur.to) return
+    const p = paragraphAt(sourceParagraphs(u.state.doc), pos)
+    const s = p?.sentences.find(x => pos >= x.from && pos <= x.to) || null
+    window.setTimeout(() => view.dispatch({ effects: showEffect.of(s) }))
+  },
+}))
+
 // 고른 문장을 아래 패널 맨 위 한 줄 번역에 알린다
 const notify = ViewPlugin.define(() => ({
   update(u) {
@@ -105,4 +122,4 @@ const fromPdf = ViewPlugin.define(view => {
   }
 })
 
-export const sentenceLine: Extension = [shown, theme, clicks, notify, fromPdf]
+export const sentenceLine: Extension = [shown, theme, clicks, follow, notify, fromPdf]

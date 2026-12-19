@@ -16,6 +16,8 @@ import { previewByPathFacet } from '@/features/source-editor/extensions/file-pre
 import { GraphicsWidget } from '@/features/source-editor/extensions/visual/visual-widgets/graphics'
 import { compileInfo, findProjectFile, onCompileInfo, projectFilesVersion } from '../util/compile-info'
 import { LatexContext, matchBrace, readArgs, setLatexHtml } from '../util/latex-html'
+import { INCLUDE_THEME, renderInclude } from '../util/include-render'
+import { getOpenPath, manuscriptVersion, onNumbering } from '../util/paper-numbering'
 import { figureSyncLines, macroSyncLines } from '../util/figure-crop'
 import { FigureLocation, locateFigure, renderFigure } from '../util/pdf-figure'
 
@@ -867,7 +869,13 @@ const refresher = ViewPlugin.fromClass(
   class {
     off: () => void
     constructor(readonly view: EditorView) {
-      this.off = onCompileInfo(() => this.refresh())
+      const offCompile = onCompileInfo(() => this.refresh())
+      // 원고를 새로 받으면 \input 그림을 다시 그린다
+      const offNumbering = onNumbering(() => this.view.dispatch({ selection: this.view.state.selection }))
+      this.off = () => {
+        offCompile()
+        offNumbering()
+      }
       window.setTimeout(() => this.refresh())
     }
 
@@ -904,7 +912,13 @@ const CS_ARG = new Set('renewcommand newcommand providecommand def let setlength
 const IMAGE_ARG = /^[\w./-]+\.(pdf|png|jpe?g|eps|svg)$/i
 const NOT_FIGURE = new Set(['includegraphics', 'input', 'include', 'graphicspath', 'url', 'href'])
 
-type LayoutBlock = { from: number; to: number; kind: 'hide' | 'figure' | 'appendix'; src?: string; title?: string }
+type LayoutBlock = {
+  from: number
+  to: number
+  kind: 'hide' | 'figure' | 'appendix' | 'include'
+  src?: string
+  title?: string
+}
 
 /** p(줄 안 첫 글자)부터 감출 명령만 이어지면 그 끝(줄 끝) 위치, 아니면 -1 */
 function hideEnd(text: string, p: number) {
@@ -1003,8 +1017,13 @@ export function layoutBlocks(doc: Text): LayoutBlock[] {
       if (last && last.kind === 'hide' && last.to + 1 === pos) last.to = lineEnd
       else blocks.push({ from: pos, to: lineEnd, kind: 'hide' })
     } else if (!inFloat && text[p] === '\\' && !text.startsWith('\\end{document}', p)) {
-      const h = hideEnd(text, p)
-      if (h >= 0) {
+      const inc = /^\\(input|include|subfile)\s*\{([^}\n]+)\}[ \t]*(%[^\n]*)?(?=\n|$)/.exec(text.slice(p, lineEnd + 1))
+      const h = inc ? -1 : hideEnd(text, p)
+      if (inc) {
+        // \input 한 장절 파일: PDF 처럼 그 자리에 그린다
+        blocks.push({ from: pos, to: p + inc[0].length, kind: 'include', src: inc[2] })
+        next = p + inc[0].length + 1
+      } else if (h >= 0) {
         const last = blocks[blocks.length - 1]
         // 붙어 있는 감출 줄들은 하나로
         if (last && last.kind === 'hide' && last.to + 1 === pos) last.to = h
@@ -1058,6 +1077,31 @@ class AppendixWidget extends WidgetType {
   }
 }
 
+class IncludeWidget extends WidgetType {
+  constructor(
+    readonly name: string,
+    readonly fromPath: string | null,
+    readonly version: string,
+    readonly ctx: LatexContext
+  ) {
+    super()
+  }
+
+  eq(o: IncludeWidget) {
+    return o.name === this.name && o.fromPath === this.fromPath && o.version === this.version
+  }
+
+  toDOM() {
+    return renderInclude(this.name, this.fromPath, { ctx: this.ctx, hideEnd })
+  }
+
+  ignoreEvent() {
+    return true
+  }
+}
+
+const includeTheme = EditorView.baseTheme(INCLUDE_THEME)
+
 function buildLayout(state: EditorState): DecorationSet {
   if (!isVisualState(state)) return Decoration.none
   const sel = state.selection.ranges
@@ -1067,7 +1111,10 @@ function buildLayout(state: EditorState): DecorationSet {
   for (const b of layoutBlocks(state.doc)) {
     if (b.to <= b.from || touched(b.from, b.to)) continue
     if (b.kind === 'hide') out.push(Decoration.replace({ block: true }).range(b.from, b.to))
-    else if (b.kind === 'appendix') {
+    else if (b.kind === 'include') {
+      const widget = new IncludeWidget(b.src!, getOpenPath(), `${version}:${manuscriptVersion()}`, latexContext(state.doc))
+      out.push(Decoration.replace({ block: true, widget }).range(b.from, b.to))
+    } else if (b.kind === 'appendix') {
       out.push(Decoration.replace({ block: true, widget: new AppendixWidget(b.title || '') }).range(b.from, b.to))
     } else {
       const number = floatNumber(state.doc, 'figure', b.from, b.src!)
@@ -1187,4 +1234,4 @@ const fitter = ViewPlugin.fromClass(
   }
 )
 
-export const paperVisual: Extension = [refresher, layoutField, fitField, fitTheme, fitter]
+export const paperVisual: Extension = [refresher, layoutField, includeTheme, fitField, fitTheme, fitter]
