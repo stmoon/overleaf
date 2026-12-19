@@ -113,6 +113,19 @@ export function typesetNodeIntoElement(
           return
         }
 
+        // 글꼴 크기·모양 전환(\LARGE \bf …)은 PDF 에 글자로 나오지 않는다: 명령 이름만 빼고 뒤 글은 그대로
+        if (FONT_SWITCHES.has(commandName)) {
+          const nameNode = childNode.getChild('$CtrlSeq')
+          from = nameNode ? nameNode.to : childNode.to
+          return
+        }
+
+        // 빈자리·간격만 만드는 명령(\phantom{…} \vspace{…})은 통째로 뺀다
+        if (INVISIBLE_COMMANDS.has(commandName)) {
+          from = childNode.to
+          return false
+        }
+
         if (['\\corref', '\\fnref', '\\thanks'].includes(commandName)) {
           // ignoring these commands
           from = childNode.to
@@ -151,6 +164,20 @@ export function typesetNodeIntoElement(
 
   return element
 }
+
+const FONT_SWITCHES = new Set(
+  (
+    'tiny scriptsize footnotesize small normalsize large Large LARGE huge Huge ' +
+    'bf it rm sf tt sc sl em bfseries mdseries itshape upshape slshape scshape ' +
+    'rmfamily sffamily ttfamily normalfont centering raggedright raggedleft'
+  )
+    .split(' ')
+    .map(name => `\\${name}`)
+)
+
+const INVISIBLE_COMMANDS = new Set(
+  'phantom hphantom vphantom vspace vspace* hspace hspace* label'.split(' ').map(name => `\\${name}`)
+)
 
 const chooseFrom = (node: SyntaxNode) =>
   node.getChild('TextArgument')?.getChild('LongArg')?.from ?? node.to

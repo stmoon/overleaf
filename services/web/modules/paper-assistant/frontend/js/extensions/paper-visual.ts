@@ -883,7 +883,7 @@ const refresher = ViewPlugin.fromClass(
   }
 )
 
-// ---- 화면에 필요 없는 설정 줄, 그림 명령, 부록 ----
+// ---- 화면에 필요 없는 설정 줄·주석 줄, 그림 명령, 부록 ----
 //  - \setlength \setcounter \renewcommand \Needspace \vspace \interlinepenalty=… 처럼 배치만 바꾸는 줄은 감춘다
 //  - \paperfigure{그림.pdf}{캡션}{fig:..} 처럼 그림 파일을 받는 사용자 명령은 그림으로
 //  - \appendix[제목] 은 "Appendix" 제목으로
@@ -997,7 +997,12 @@ export function layoutBlocks(doc: Text): LayoutBlock[] {
     let next = lineEnd + 1
     let p = pos
     while (text[p] === ' ' || text[p] === '\t') p++
-    if (!inFloat && text[p] === '\\' && !text.startsWith('\\end{document}', p)) {
+    if (!inFloat && text[p] === '%') {
+      // 주석만 있는 줄: PDF 에 나오지 않으니 감춘다 (커서가 들어가면 원문이 보인다)
+      const last = blocks[blocks.length - 1]
+      if (last && last.kind === 'hide' && last.to + 1 === pos) last.to = lineEnd
+      else blocks.push({ from: pos, to: lineEnd, kind: 'hide' })
+    } else if (!inFloat && text[p] === '\\' && !text.startsWith('\\end{document}', p)) {
       const h = hideEnd(text, p)
       if (h >= 0) {
         const last = blocks[blocks.length - 1]
