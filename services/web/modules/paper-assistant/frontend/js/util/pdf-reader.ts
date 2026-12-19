@@ -16,6 +16,7 @@ import {
   matchOtherFile,
   numberingKey,
   numberingReady,
+  numberInOpenFile,
   onNumbering,
   openFileAt,
 } from './paper-numbering'
@@ -633,7 +634,9 @@ export class PdfReader {
     const id = `${view.state.doc.length}:${sentence.from}:${sentence.key}`
     if (id === this.followed) return
     this.followed = id
-    const spot = this.paragraphSpots()?.get(n + 1) ?? null
+    // 문단 자리는 논문 전체 번호(P)로 찾는다 (열린 파일 안 순서 n+1 이 아니다: 장절 파일이면 엉뚱한 문단이 된다)
+    const pn = numberInOpenFile(n)
+    const spot = pn ? this.paragraphSpots()?.get(pn) ?? null : null
     const cands = pdfCandidates(index.sentences, sentence.key, pairsCache(index.sentences))
     // 비슷한 문장이 여럿이면 그 문단 자리(같은 문단이면 뒤쪽)와 가장 가까운 것
     let target: { from: number; to: number } | null = cands[0] ?? null
@@ -641,7 +644,13 @@ export class PdfReader {
       const dist = (c: PdfSentence) => (c.from >= spot.from ? c.from - spot.from : (spot.from - c.from) * 4)
       target = cands.reduce((a, b) => (dist(b) < dist(a) ? b : a))
     }
-    target = target ?? spot
+    // PDF 에서 문장을 못 찾았으면: 그 문단 자리에서 같은 순서(문단 안 k째)의 PDF 문장
+    if (!target && spot) {
+      const k = para.sentences.indexOf(sentence)
+      const first = index.sentences.findIndex(x => x.to > spot.from)
+      const guess = first >= 0 ? index.sentences[first + Math.max(0, k)] : null
+      target = guess ?? spot
+    }
     if (target) this.reveal({ from: target.from, to: target.to, tries: 0 })
   }
 
