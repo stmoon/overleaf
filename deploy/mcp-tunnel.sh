@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # claude.ai·ChatGPT 커넥터용 공개 주소: Cloudflare 임시 터널로 바깥 관문(mcp-edge, 127.0.0.1:8780)만 인터넷에 연다.
+# ※ 지금은 고정 주소 paper.suvlab.dev(./paper-tunnel.sh)를 쓴다. 이 임시 터널은 내려 두었다 (2026-12-19).
 # 자비스 MCP 와 같은 방식 (Tailscale Funnel 은 claude.ai 커넥터 서버가 연결하지 못했다).
 #   ./mcp-tunnel.sh install    터널을 launchd 로 등록·시작 (재부팅해도 다시 뜬다)
 #   ./mcp-tunnel.sh url        지금 공개 MCP 주소 (claude.ai → 설정 → 커넥터 → 사용자 지정 커넥터 추가에 넣는다)
