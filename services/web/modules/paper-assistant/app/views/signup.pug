@@ -1,0 +1,49 @@
+extends ../../../../app/views/layout-website-redesign
+
+block vars
+	- isWebsiteRedesign = true
+
+block content
+	main#main-content.content.content-alt
+		.container
+			.col-lg-6.col-xl-5.m-auto
+				h1.h3 회원가입 요청
+				if done
+					.alert.alert-success
+						p.mb-2
+							b 가입 요청을 받았습니다.
+						p.mb-0
+							| 관리자가 확인하고 승인하면 #{form.email} 과 방금 정한 비밀번호로 로그인할 수 있습니다.
+							| 승인 전에는 로그인되지 않습니다.
+					a.btn.btn-secondary(href='/login') 로그인 화면으로
+				else
+					p.text-muted
+						| 이 서버는 관리자 승인 후 사용할 수 있습니다. 아래 내용을 보내면 관리자가 확인한 뒤 계정을 만들어 드립니다.
+					if error
+						.alert.alert-danger #{error}
+					form(action='/paper/signup' method='POST')
+						input(name='_csrf' type='hidden' value=csrfToken)
+						.mb-3
+							label.form-label(for='suEmail') 이메일
+							input#suEmail.form-control(name='email' type='email' maxlength='254' required autofocus value=form.email || '')
+						.row
+							.col-6.mb-3
+								label.form-label(for='suFirst') 이름
+								input#suFirst.form-control(name='first_name' type='text' maxlength='60' required value=form.first_name || '')
+							.col-6.mb-3
+								label.form-label(for='suLast') 성 (선택)
+								input#suLast.form-control(name='last_name' type='text' maxlength='60' value=form.last_name || '')
+						.mb-3
+							label.form-label(for='suAff') 소속
+							input#suAff.form-control(name='affiliation' type='text' maxlength='120' required placeholder='예: 충북대학교 ○○학과 / ○○연구실' value=form.affiliation || '')
+						.mb-3
+							label.form-label(for='suReason') 가입 목적
+							textarea#suReason.form-control(name='reason' rows='3' maxlength='1000' required placeholder='예: ○○ 교수님 연구실 논문 공동 작성') #{form.reason || ''}
+						.mb-3
+							label.form-label(for='suPw') 비밀번호 (8자 이상)
+							input#suPw.form-control(name='password' type='password' minlength='8' maxlength='72' required autocomplete='new-password')
+						.mb-3
+							label.form-label(for='suPw2') 비밀번호 확인
+							input#suPw2.form-control(name='confirm' type='password' minlength='8' maxlength='72' required autocomplete='new-password')
+						button.btn.btn-primary(type='submit') 가입 요청 보내기
+						a.ms-3(href='/login') 이미 계정이 있으면 로그인

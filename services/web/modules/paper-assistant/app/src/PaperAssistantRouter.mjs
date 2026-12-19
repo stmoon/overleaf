@@ -11,6 +11,7 @@ import KoreanPdfController from './KoreanPdfController.mjs'
 import ReviewPdfController from './ReviewPdfController.mjs'
 import McpController from './McpController.mjs'
 import McpOAuth from './McpOAuth.mjs'
+import SignupController from './SignupController.mjs'
 import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
 
 const rateLimiters = {
@@ -26,6 +27,7 @@ const rateLimiters = {
   reviewPdf: new RateLimiter('paper-review-pdf', { points: 6, duration: 60 }),
   mcp: new RateLimiter('paper-mcp', { points: 240, duration: 60 }),
   oauth: new RateLimiter('paper-mcp-oauth', { points: 60, duration: 60 }),
+  signup: new RateLimiter('paper-signup', { points: 20, duration: 60 * 60 }),
 }
 
 export default {
@@ -61,6 +63,14 @@ export default {
       limit('newPaper'),
       PaperProjectController.createPaper
     )
+
+    // 가입 요청 (로그인 없이) → 사이트 관리자 승인 (SignupController.mjs)
+    webRouter.get('/paper/signup', SignupController.signupPage)
+    webRouter.post('/paper/signup', limit('signup'), SignupController.submitSignup)
+    AuthenticationController.addEndpointToLoginWhitelist('/paper/signup')
+    const admin = AuthorizationMiddleware.ensureUserIsSiteAdmin
+    webRouter.get('/paper/admin/signups', login, admin, SignupController.adminPage)
+    webRouter.post('/paper/admin/signups/:id', login, admin, SignupController.decide)
 
     // Claude 연결(MCP) 토큰
     webRouter.get('/paper/mcp', login, McpController.tokenPage)

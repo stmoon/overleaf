@@ -271,6 +271,10 @@ const UserPagesController = {
   logout: expressify(logout),
 
   registerPage(req, res) {
+    // paper-assistant: 가입은 관리자 승인을 거친다 (modules/paper-assistant SignupController)
+    if (process.env.PAPER_SIGNUP_APPROVAL !== 'false') {
+      return res.redirect('/paper/signup')
+    }
     const sharedProjectData = req.session.sharedProjectData || {}
 
     const newTemplateData = {}

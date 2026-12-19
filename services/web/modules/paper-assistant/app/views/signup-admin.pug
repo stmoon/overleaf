@@ -1,0 +1,64 @@
+extends ../../../../app/views/layout-website-redesign
+
+block vars
+	- isWebsiteRedesign = true
+
+block content
+	main#main-content.content.content-alt
+		.container
+			.col-lg-10.m-auto
+				h1.h3 가입 승인
+				p.text-muted
+					| 승인하면 요청한 이메일로 계정이 만들어지고, 요청 때 정한 비밀번호로 바로 로그인할 수 있습니다.
+				if message
+					.alert.alert-info #{message}
+
+				h2.h5.mt-4 기다리는 요청 (#{pending.length})
+				if pending.length
+					.table-responsive
+						table.table.align-middle
+							thead
+								tr
+									th 요청 시각
+									th 이메일
+									th 이름
+									th 소속
+									th 가입 목적
+									th
+							tbody
+								each r in pending
+									tr
+										td.text-nowrap #{r.createdAt ? new Date(r.createdAt.getTime() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : ''}
+										td #{r.email}
+										td #{[r.first_name, r.last_name].filter(Boolean).join(' ')}
+										td #{r.affiliation}
+										td(style='white-space:pre-wrap;max-width:320px') #{r.reason}
+										td.text-nowrap
+											form.d-inline(action='/paper/admin/signups/' + r._id method='POST')
+												input(name='_csrf' type='hidden' value=csrfToken)
+												input(name='decision' type='hidden' value='approve')
+												button.btn.btn-primary.btn-sm(type='submit') 승인
+											form.d-inline.ms-2(action='/paper/admin/signups/' + r._id method='POST' onsubmit="return confirm('이 요청을 거절할까요?')")
+												input(name='_csrf' type='hidden' value=csrfToken)
+												input(name='decision' type='hidden' value='reject')
+												button.btn.btn-danger-ghost.btn-sm(type='submit') 거절
+				else
+					p.text-muted 기다리는 요청이 없습니다.
+
+				if recent.length
+					h2.h5.mt-5 최근 처리
+					.table-responsive
+						table.table.table-sm
+							thead
+								tr
+									th 처리 시각
+									th 이메일
+									th 소속
+									th 결과
+							tbody
+								each r in recent
+									tr
+										td.text-nowrap #{r.decidedAt ? new Date(r.decidedAt.getTime() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : ''}
+										td #{r.email}
+										td #{r.affiliation}
+										td #{r.status === 'approved' ? '승인' : r.status === 'rejected' ? '거절' : '이미 가입됨'}
