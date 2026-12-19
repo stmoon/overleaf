@@ -4,7 +4,8 @@ import { Extension, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, DecorationSet, EditorView, ViewPlugin } from '@codemirror/view'
 import { paragraphAt, SourceSentence } from '../util/prep-text'
 import { sourceParagraphs } from '../util/source-index'
-import { setSelectedSentence } from '../util/selected-sentence'
+import { onSelectedSentence, setSelectedSentence } from '../util/selected-sentence'
+import { READ_EVENT, ReadEventDetail } from '../util/pdf-reader'
 import { headingAt, SECTION_EVENT, SectionEventDetail } from '../util/section-outline'
 
 const showEffect = StateEffect.define<SourceSentence | null>()
@@ -81,4 +82,27 @@ const notify = ViewPlugin.define(() => ({
   },
 }))
 
-export const sentenceLine: Extension = [shown, theme, clicks, notify]
+// PDF 에서 누른 문장도 편집기(Code·Visual)에서 같은 보라색으로 칠한다. PDF 에서 닫으면 같이 지운다
+const fromPdf = ViewPlugin.define(view => {
+  const onRead = (e: Event) => {
+    const { sentence } = (e as CustomEvent<ReadEventDetail>).detail
+    // 다른 파일 편집기(닫힌 뷰)는 건드리지 않는다
+    if (!view.dom.isConnected) return
+    if (sentence && sentence.to > view.state.doc.length) return
+    view.dispatch({ effects: showEffect.of(sentence ?? null) })
+  }
+  window.addEventListener(READ_EVENT, onRead)
+  const off = onSelectedSentence(key => {
+    if (key == null && view.state.field(shown).sentence) {
+      window.setTimeout(() => view.dispatch({ effects: showEffect.of(null) }))
+    }
+  })
+  return {
+    destroy() {
+      window.removeEventListener(READ_EVENT, onRead)
+      off()
+    },
+  }
+})
+
+export const sentenceLine: Extension = [shown, theme, clicks, notify, fromPdf]

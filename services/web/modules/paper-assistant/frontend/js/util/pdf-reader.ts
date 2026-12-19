@@ -26,6 +26,7 @@ import {
   onComments,
   OPEN_COMMENT_EVENT,
   OpenCommentDetail,
+  PDF_COMMENT_EVENT,
   PdfPick,
   setPdfPicker,
 } from './comment-store'
@@ -73,6 +74,10 @@ const STYLE = `
 .paper-flash-hl { position: absolute; background: rgba(124, 58, 237, .22); border-radius: 2px;
   animation: paper-flash 1.6s ease-out forwards; }
 @keyframes paper-flash { 0%, 60% { opacity: 1 } 100% { opacity: 0 } }
+.paper-pdf-comment-btn { position: fixed; z-index: 1000; display: none; border: 0; border-radius: 999px;
+  padding: 3px 10px; font: 600 12px "Pretendard", "Noto Sans KR", sans-serif; color: #fff; background: #d97706;
+  box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }
+.paper-pdf-comment-btn:hover { background: #b45309; }
 .paper-pnum-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #ddd6fe;
   border-top-color: #7c3aed; animation: paper-pnum-spin .8s linear infinite; }
 @keyframes paper-pnum-spin { to { transform: rotate(360deg) } }`
@@ -141,6 +146,8 @@ export class PdfReader {
     c.addEventListener('contextmenu', this.onContextMenu, true)
     c.addEventListener('mousedown', this.onMouseDown, true)
     c.addEventListener('scroll', hideTip)
+    c.addEventListener('scroll', this.hideCommentButton)
+    c.addEventListener('mouseup', this.onMouseUp)
     window.addEventListener('mousemove', this.onMove, true)
     window.addEventListener('keydown', this.onKeyDown, true)
     window.addEventListener('keyup', this.onKeyUp, true)
@@ -167,6 +174,9 @@ export class PdfReader {
     c.removeEventListener('contextmenu', this.onContextMenu, true)
     c.removeEventListener('mousedown', this.onMouseDown, true)
     c.removeEventListener('scroll', hideTip)
+    c.removeEventListener('scroll', this.hideCommentButton)
+    c.removeEventListener('mouseup', this.onMouseUp)
+    this.hideCommentButton()
     window.removeEventListener('mousemove', this.onMove, true)
     window.removeEventListener('keydown', this.onKeyDown, true)
     window.removeEventListener('keyup', this.onKeyUp, true)
@@ -255,11 +265,9 @@ export class PdfReader {
 
   // ---- 코멘트 ----
 
-  /** Ctrl+Alt+M 이 쓸 원고 위치: PDF 에서 끌어 고른 글, 또는 눌러 둔 문장 */
+  /** 코멘트(Ctrl+Alt+M·💬 단추)가 쓸 원고 위치: PDF 에서 끌어 고른 글, 또는 눌러 둔 문장 */
   pick(kind: 'selection' | 'open'): PdfPick {
-    const view = editorBridge.getView()
-    if (!view || !this.index) return null
-    const text = this.index.text
+    if (!editorBridge.getView() || !this.index) return null
     if (kind === 'selection') {
       const sel = window.getSelection()
       if (!sel || sel.isCollapsed || !sel.rangeCount) return null
@@ -268,21 +276,33 @@ export class PdfReader {
       const a = this.globalOf(r.startContainer, r.startOffset)
       const b = this.globalOf(r.endContainer, r.endOffset)
       if (a == null || b == null || b <= a) return null
-      const m = matchSource(
-        sourceParagraphs(view.state.doc),
-        text.slice(Math.max(0, a - 80), Math.min(text.length, b + 80))
-      )
-      if (!m) return 'missing'
-      // 고른 글이 원고 문단 안에 그대로 있으면 그 글만, 아니면 문장 전체
-      const picked = text.slice(a, b).replace(/-\n\s*/g, '').replace(/\s+/g, ' ').trim()
-      const para = view.state.sliceDoc(m.paragraph.from, m.paragraph.to)
-      const exact = findLoose(para, picked)
-      if (exact) return { from: m.paragraph.from + exact.from, to: m.paragraph.from + exact.to }
-      return { from: m.sentence.from, to: m.sentence.to }
+      return this.pickRange(a, b, true)
     }
     if (!this.open) return null
-    const m = this.sourceAt(Math.floor((this.open.from + this.open.to) / 2))
-    return m ? { from: m.sentence.from, to: m.sentence.to } : 'missing'
+    return this.pickRange(this.open.from, this.open.to, false)
+  }
+
+  /** PDF 글 [a, b) → 열린 원고의 위치. 다른 원고 파일에 있으면 그 파일과, 열린 뒤 다시 구할 방법 */
+  pickRange(a: number, b: number, exactText: boolean): PdfPick {
+    const view = editorBridge.getView()
+    if (!view || !this.index) return null
+    const text = this.index.text
+    const around = exactText
+      ? text.slice(Math.max(0, a - 80), Math.min(text.length, b + 80))
+      : this.aroundAt(Math.floor((a + b) / 2))
+    const m = matchSource(sourceParagraphs(view.state.doc), around)
+    if (!m) {
+      const other = matchOtherFile(around)
+      if (!other) return 'missing'
+      return { file: other.file, line: other.line, retry: () => this.pickRange(a, b, exactText) }
+    }
+    if (!exactText) return { from: m.sentence.from, to: m.sentence.to }
+    // 고른 글이 원고 문단 안에 그대로 있으면 그 글만, 아니면 문장 전체
+    const picked = text.slice(a, b).replace(/-\n\s*/g, '').replace(/\s+/g, ' ').trim()
+    const para = view.state.sliceDoc(m.paragraph.from, m.paragraph.to)
+    const exact = findLoose(para, picked)
+    if (exact) return { from: m.paragraph.from + exact.from, to: m.paragraph.from + exact.to }
+    return { from: m.sentence.from, to: m.sentence.to }
   }
 
   commentCache = new Map<string, { from: number; to: number } | null>()
@@ -743,6 +763,7 @@ export class PdfReader {
     this.trKey = match?.sentence.key ?? null
     setSelectedSentence(this.trKey)
     this.paint()
+    this.commentButtonAtOpen()
     window.dispatchEvent(
       new CustomEvent<ReadEventDetail>(READ_EVENT, {
         detail: { paragraph: match?.paragraph ?? null, sentence: match?.sentence ?? null },
@@ -811,7 +832,69 @@ export class PdfReader {
 
   trKey: string | null = null
 
+  // ---- 💬 코멘트 단추: PDF 에서 글을 끌어 고르거나 문장을 누르면 그 끝에 ----
+
+  commentButton: HTMLButtonElement | null = null
+
+  showCommentButton(x: number, y: number) {
+    let btn = this.commentButton
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'paper-pdf-comment-btn'
+      btn.textContent = '💬 코멘트'
+      btn.title = '이 글에 코멘트 달기 (Ctrl+Alt+M). 원고(LaTeX)의 같은 곳에 코멘트가 붙습니다'
+      // 누를 때 PDF 에서 고른 글이 풀리지 않게
+      btn.addEventListener('mousedown', e => {
+        e.preventDefault()
+        e.stopPropagation()
+      })
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        window.dispatchEvent(new Event(PDF_COMMENT_EVENT))
+        this.hideCommentButton()
+      })
+      document.body.append(btn)
+      this.commentButton = btn
+    }
+    btn.style.left = `${Math.min(x, window.innerWidth - 110)}px`
+    btn.style.top = `${Math.min(y + 6, window.innerHeight - 40)}px`
+    btn.style.display = 'block'
+  }
+
+  hideCommentButton = () => {
+    if (this.commentButton) this.commentButton.style.display = 'none'
+  }
+
+  /** PDF 에서 글을 끌어 고르면 그 끝에 💬 단추 */
+  onMouseUp = (e: MouseEvent) => {
+    if (e.button !== 0) return
+    window.setTimeout(() => {
+      const sel = window.getSelection()
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return
+      const r = sel.getRangeAt(0)
+      if (!this.wrapper.container.contains(r.commonAncestorContainer)) return
+      const rects = Array.from(r.getClientRects()).filter(x => x.width > 0.5)
+      const last = rects[rects.length - 1]
+      if (last) this.showCommentButton(last.right - 40, last.bottom)
+    })
+  }
+
+  /** 눌러 칠한 문장의 끝에 💬 단추 */
+  commentButtonAtOpen() {
+    const open = this.open
+    if (!open) return this.hideCommentButton()
+    const pages = this.rectsOf(open.from, open.to)
+    const lastPage = pages[pages.length - 1]
+    const r = lastPage?.rects[lastPage.rects.length - 1]
+    if (!r) return this.hideCommentButton()
+    const base = lastPage.page.getBoundingClientRect()
+    this.showCommentButton(base.left + r.right - 40, base.top + r.bottom)
+  }
+
   close() {
+    this.hideCommentButton()
     this.open = null
     if (this.trKey) setSelectedSentence(null)
     this.trKey = null

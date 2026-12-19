@@ -204,6 +204,29 @@ export default memo(function HotkeysModal({
             </OLRow>
           </>
         )}
+        {/* 논문 도구(paper-assistant): 예전에는 문단 해석 패널 머리에 늘어놓았다 */}
+        <h3>논문 읽기·쓰기</h3>
+
+        <OLRow>
+          <OLCol xs={4}>
+            <Hotkey combination="문장 클릭" description="편집기·PDF 에서 문장 해석 (위 한 줄) · 문단 해석 (아래 패널)" />
+            <Hotkey combination="장절 제목 클릭" description="그 장절의 구조 요약" />
+            <Hotkey combination={`${ctrl} + 마우스`} description="단어 뜻" />
+            <Hotkey combination="PDF 에서 글 고르기 → 💬" description="그 글에 코멘트 (원고의 같은 곳에 붙음)" />
+          </OLCol>
+          <OLCol xs={4}>
+            <Hotkey combination="Ctrl + Alt + M" description="코멘트 달기 (PDF 에서 고른 글·누른 문장, 또는 편집기 커서 문장)" />
+            <Hotkey combination="Ctrl + Alt + P" description="문단 번호 보이기·숨기기" />
+            <Hotkey combination="Ctrl + Alt + L" description="검정·흰 바탕" />
+            <Hotkey combination="Ctrl + B" description="왼쪽 탭 열기·닫기" />
+          </OLCol>
+          <OLCol xs={4}>
+            <Hotkey combination={`${ctrl} + Shift + Enter`} description="마우스(포커스)가 있는 쪽 전체 화면 / 나란히" />
+            <Hotkey combination="Alt + ← / →" description="LaTeX·PDF 고르기" />
+            <Hotkey combination={`${ctrl} + + / −`} description="초록 테두리 쪽 확대·축소" />
+          </OLCol>
+        </OLRow>
+
         <HotkeysModalBottomText />
       </OLModalBody>
 

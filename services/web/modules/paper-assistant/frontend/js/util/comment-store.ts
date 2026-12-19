@@ -36,7 +36,12 @@ export type OpenCommentDetail = { threadId: string; from: number; to: number }
  *  - 'selection': PDF 에서 끌어 고른 글 / 'open': PDF 에서 눌러 칠해 둔 문장
  *  - null: 그런 것이 없음 / 'missing': 골랐지만 열린 원고 파일에서 못 찾음
  */
-export type PdfPick = { from: number; to: number } | 'missing' | null
+export type PdfPick =
+  | { from: number; to: number }
+  | 'missing'
+  | null
+  /** 다른 원고 파일의 글: 그 파일을 그 줄에서 열고, 열린 뒤 retry() 로 위치를 다시 구한다 */
+  | { file: string; line: number; retry: () => PdfPick }
 let pdfPicker: ((kind: 'selection' | 'open') => PdfPick) | null = null
 export function setPdfPicker(fn: ((kind: 'selection' | 'open') => PdfPick) | null) {
   pdfPicker = fn
@@ -44,3 +49,6 @@ export function setPdfPicker(fn: ((kind: 'selection' | 'open') => PdfPick) | nul
 export function pickFromPdf(kind: 'selection' | 'open'): PdfPick {
   return pdfPicker ? pdfPicker(kind) : null
 }
+
+/** PDF 위 💬 단추: PDF 에서 고른 글(또는 눌러 둔 문장)에 코멘트를 단다 */
+export const PDF_COMMENT_EVENT = 'paper:pdf-comment'
