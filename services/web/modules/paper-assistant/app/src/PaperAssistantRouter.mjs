@@ -64,6 +64,7 @@ export default {
 
     // Claude 연결(MCP) 토큰
     webRouter.get('/paper/mcp', login, McpController.tokenPage)
+    webRouter.get('/paper/mcp/info', login, McpController.info)
     webRouter.post('/paper/mcp/token', login, limit('newPaper'), McpController.newToken)
     webRouter.post('/paper/mcp/revoke', login, McpController.revokeTokens)
     webRouter.get('/oauth/consent', login, McpOAuth.consentPage)

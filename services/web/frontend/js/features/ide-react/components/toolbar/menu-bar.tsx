@@ -23,6 +23,7 @@ import { isSplitTestEnabled } from '@/utils/splitTestUtils'
 import { useDetachCompileContext as useCompileContext } from '@/shared/context/detach-compile-context'
 import { useProjectSettingsContext } from '@/features/ide-settings/context/project-settings-context'
 import getMeta from '@/utils/meta'
+import { openMcpDialog } from '../../../../../../modules/paper-assistant/frontend/js/util/mcp-dialog'
 import EditorCloneProjectModalWrapper from '@/features/clone-project-modal/components/editor-clone-project-modal-wrapper'
 import useOpenProject from '@/shared/hooks/use-open-project'
 import importOverleafModules from '../../../../../macros/import-overleaf-module.macro'
@@ -327,6 +328,11 @@ export const ToolbarMenuBar = () => {
             eventKey="keyboard_shortcuts"
             title={t('keyboard_shortcuts')}
             onClick={openKeyboardShortcutsModal}
+          />
+          <MenuBarOption
+            eventKey="paper_mcp"
+            title="Claude 연결 (MCP 주소)"
+            onClick={openMcpDialog}
           />
           {showDocumentation && (
             <MenuBarOption

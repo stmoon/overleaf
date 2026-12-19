@@ -1,4 +1,5 @@
 import getMeta from '@/utils/meta'
+import { openMcpDialog } from '../../../../../../modules/paper-assistant/frontend/js/util/mcp-dialog'
 import { useTranslation } from 'react-i18next'
 import { useRailContext } from '@/features/ide-react/context/rail-context'
 import { useCallback } from 'react'
@@ -25,6 +26,7 @@ export default function RailHelpDropdown() {
       <OLDropdownItem onClick={openKeyboardShortcutsModal}>
         {t('keyboard_shortcuts')}
       </OLDropdownItem>
+      <OLDropdownItem onClick={openMcpDialog}>Claude 연결 (MCP 주소)</OLDropdownItem>
       {showDocumentation && (
         <OLDropdownItem
           href="/learn"

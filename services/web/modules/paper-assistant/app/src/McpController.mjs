@@ -729,6 +729,15 @@ async function tokenPage(req, res, token = null) {
   })
 }
 
+/** GET /paper/mcp/info (편집기 도움말 > Claude 연결): 붙일 MCP 주소들 */
+function info(req, res) {
+  res.json({
+    mcpUrl: `${Settings.siteUrl.replace(/\/$/, '')}/mcp`,
+    publicMcpUrl: process.env.PAPER_MCP_PUBLIC_URL ? `${process.env.PAPER_MCP_PUBLIC_URL.replace(/\/$/, '')}/mcp` : null,
+    tokenPage: '/paper/mcp',
+  })
+}
+
 async function newToken(req, res) {
   const userId = SessionManager.getLoggedInUserId(req.session)
   const token = await createToken(userId, req.body?.label || 'Claude')
@@ -766,6 +775,7 @@ export default {
   mcp,
   mcpGet,
   tokenPage: (req, res) => tokenPage(req, res),
+  info,
   newToken,
   revokeTokens,
   manuscript: (req, res, next) => manuscript(req, res).catch(next),
