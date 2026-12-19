@@ -38,6 +38,7 @@ import { errorMessage } from '../util/api'
 import { useRailToggle } from '../util/rail-toggle'
 import { useFontSizeKeys } from '../util/font-size-keys'
 import {
+  numberInOpenFile,
   refreshNumbering,
   setDocOpener,
   setNumberingProject,
@@ -590,7 +591,7 @@ export default function ReadingPanel() {
           )}
           {!outline && notFound && (
             <div style={{ color: C.dim }}>
-              PDF 에서 누른 문장을 편집기에 열린 파일에서 찾지 못했습니다. 그 문장이 든 파일을 열어 주세요.
+              PDF 에서 누른 문장을 원고에서 찾지 못했습니다 (그림·표 안 글이거나, 원고를 고친 뒤 아직 다시 컴파일하지 않았을 수 있습니다).
             </div>
           )}
           {!outline && !notFound && !paragraph && (
@@ -601,7 +602,8 @@ export default function ReadingPanel() {
           {!outline && !notFound && paragraph && (
             <p style={{ margin: '2px 0', color: C.tr, fontSize: 14.5, lineHeight: 1.8 }}>
               {view && (() => {
-                const n = sourceParagraphs(view.state.doc).indexOf(paragraph) + 1
+                const i = sourceParagraphs(view.state.doc).indexOf(paragraph)
+                const n = i < 0 ? 0 : numberInOpenFile(i)
                 return n > 0 ? (
                   <a
                     href={`#P${n}`}

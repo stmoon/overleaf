@@ -10,7 +10,15 @@ import { setSelectedSentence } from './selected-sentence'
 import { buildPdfIndex, PdfDoc, PdfIndex, PdfSentence, sentenceAt } from './pdf-text'
 import { LETTER, paragraphAt, SourceParagraph, SourceSentence, wordsOf } from './prep-text'
 import { matchSource, sourceParagraphs } from './source-index'
-import { allParagraphs, numberingKey, numberingReady, onNumbering } from './paper-numbering'
+import {
+  allParagraphs,
+  getOpenPath,
+  matchOtherFile,
+  numberingKey,
+  numberingReady,
+  onNumbering,
+  openFileAt,
+} from './paper-numbering'
 import { headingForPdfText, SECTION_EVENT, SectionEventDetail } from './section-outline'
 import {
   CommentSpot,
@@ -106,6 +114,8 @@ export class PdfReader {
   lastKey: string | null = null
 
   status: NumberStatus = { phase: 'indexing' }
+  // 다른 파일의 문장을 눌러 그 파일을 여는 중: 열리면 그 문장을 다시 고른다
+  pendingSelect: { global: number; file: string; until: number } | null = null
   offEditor: () => void
   editorTimer: number | null = null
 
@@ -116,6 +126,7 @@ export class PdfReader {
     ensureStyle()
     // 편집기에서 다른 파일을 열거나 글을 고치면 번호를 다시 맞춘다 (번호는 열린 파일 기준)
     this.offEditor = editorBridge.subscribe(() => {
+      this.resumeSelect()
       if (this.editorTimer != null) window.clearTimeout(this.editorTimer)
       this.editorTimer = window.setTimeout(() => {
         this.editorTimer = null
@@ -709,6 +720,14 @@ export class PdfReader {
       return
     }
     const match = this.sourceAt(global)
+    // 열린 파일에 없는 문장: 그 문장이 든 장절 파일을 열고, 열리면 다시 고른다
+    if (!match && this.openOtherFile(global)) {
+      this.open = sentence
+      this.trKey = null
+      this.paint()
+      return
+    }
+    this.pendingSelect = null
     this.open = sentence
     this.trKey = match?.sentence.key ?? null
     setSelectedSentence(this.trKey)
@@ -736,15 +755,47 @@ export class PdfReader {
     return true
   }
 
-  /** PDF 의 위치에 맞는 원고 문장 (누른 곳 앞뒤 단어로 찾는다) */
-  sourceAt(global: number) {
-    const view = editorBridge.getView()
-    if (!view || !this.index) return null
+  /** 누른 곳 앞뒤 PDF 글 (그 문장 안에서 앞뒤 120자) */
+  aroundAt(global: number) {
+    if (!this.index) return ''
     const s = sentenceAt(this.index, global)
     const text = this.index.text
     const from = Math.max(s ? s.from : 0, global - 120)
     const to = Math.min(s ? s.to : text.length, global + 120)
-    return matchSource(sourceParagraphs(view.state.doc), text.slice(from, to))
+    return text.slice(from, to)
+  }
+
+  /** PDF 의 위치에 맞는 원고 문장 (누른 곳 앞뒤 단어로 찾는다) */
+  sourceAt(global: number) {
+    const view = editorBridge.getView()
+    if (!view || !this.index) return null
+    return matchSource(sourceParagraphs(view.state.doc), this.aroundAt(global))
+  }
+
+  /** 다른 원고 파일에서 그 문장을 찾으면 그 파일을 그 줄에서 연다 */
+  openOtherFile(global: number) {
+    const other = matchOtherFile(this.aroundAt(global))
+    if (!other || !openFileAt(other.file, other.line)) return false
+    this.pendingSelect = { global, file: other.file, until: Date.now() + 8000 }
+    return true
+  }
+
+  /** 열던 파일이 편집기에 열렸으면 눌렀던 문장을 다시 고른다 (해석 패널·편집기 위치) */
+  resumeSelect() {
+    const p = this.pendingSelect
+    if (!p) return
+    if (Date.now() > p.until) {
+      this.pendingSelect = null
+      return
+    }
+    const name = editorBridge.getDocName()
+    if (getOpenPath() !== p.file || name !== p.file.slice(p.file.lastIndexOf('/') + 1)) return
+    this.pendingSelect = null
+    // 편집기가 새 글을 다 받은 뒤에
+    window.setTimeout(() => {
+      this.open = null
+      this.select(p.global)
+    }, 50)
   }
 
   trKey: string | null = null

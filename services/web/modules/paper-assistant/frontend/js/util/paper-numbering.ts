@@ -9,7 +9,7 @@ import { getJSON } from '@/infrastructure/fetch-json'
 import { buildOutline as buildOutlineJs } from '../../../app/src/PaperOutline.mjs'
 import { editorBridge } from './editor-bridge'
 import { paragraphsOf, SourceParagraph } from './prep-text'
-import { sourceParagraphs } from './source-index'
+import { matchSource, sourceParagraphs } from './source-index'
 
 const buildOutline = buildOutlineJs as unknown as (
   docs: Record<string, string>,
@@ -163,6 +163,41 @@ export function isOpenFile(file: string) {
 
 const fileParas = new Map<string, { text: string; paras: SourceParagraph[] }>()
 
+function parasOfFile(file: string, text: string) {
+  let hit = fileParas.get(file)
+  if (!hit || hit.text !== text) fileParas.set(file, (hit = { text, paras: paragraphsOf(text) }))
+  return hit.paras
+}
+
+/** PDF 에서 누른 곳 앞뒤 글이 열린 파일이 아닌 다른 원고 파일의 문장이면: 그 파일과 문장 첫 줄 */
+export function matchOtherFile(around: string): { file: string; line: number } | null {
+  const c = numbering()
+  if (!c) return null
+  let best: { file: string; line: number; size: number } | null = null
+  for (const file of c.byFile.keys()) {
+    if (file === openPath) continue
+    const text = c.ms.docs[file]
+    if (!text) continue
+    const m = matchSource(parasOfFile(file, text), around)
+    if (!m) continue
+    // 여러 파일에서 맞으면 짧은 문장(더 정확히 맞은 것)
+    const size = m.sentence.to - m.sentence.from
+    if (!best || size < best.size) {
+      best = { file, line: text.slice(0, m.sentence.from).split('\n').length, size }
+    }
+  }
+  return best && { file: best.file, line: best.line }
+}
+
+/** 그 파일을 그 줄에서 연다. 열었으면 true */
+export function openFileAt(file: string, line: number) {
+  if (!ms || !opener) return false
+  const id = ms.docIds[file]
+  if (!id) return false
+  opener(id, line)
+  return true
+}
+
 /** PDF 에 번호를 붙일 문단 전부: 논문 번호와 그 문단의 문장 (못 세면 열린 파일 것만) */
 export function allParagraphs(doc: Text): { n: number; para: SourceParagraph }[] {
   const c = numbering()
@@ -173,10 +208,7 @@ export function allParagraphs(doc: Text): { n: number; para: SourceParagraph }[]
     if (p.file === openPath && c.doc) {
       paras = sourceParagraphs(c.doc)
     } else {
-      const text = c.ms.docs[p.file] ?? ''
-      let hit = fileParas.get(p.file)
-      if (!hit || hit.text !== text) fileParas.set(p.file, (hit = { text, paras: paragraphsOf(text) }))
-      paras = hit.paras
+      paras = parasOfFile(p.file, c.ms.docs[p.file] ?? '')
     }
     const para = paras[p.local]
     if (para) out.push({ n: p.n, para })
