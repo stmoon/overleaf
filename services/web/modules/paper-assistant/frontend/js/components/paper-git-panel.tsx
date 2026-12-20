@@ -63,16 +63,16 @@ function CommitRow({
       <label
         className="paper-commit-summary"
         title={`${commit.shortHash} · ${commit.author.name} · ${formatDate(commit.date)}`}
-        style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', margin: 0, padding: '4px 6px' }}
+        style={{ display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'flex-start', cursor: 'pointer', margin: 0, padding: '4px 6px' }}
       >
         <input
           type="radio"
           name="paper-git-base"
           checked={selected}
           onChange={onSelect}
-          style={{ marginTop: 4, accentColor: '#2563eb' }}
+          style={{ marginTop: 3, flex: '0 0 auto', accentColor: '#2563eb' }}
         />
-        <span>
+        <span style={{ minWidth: 0 }}>
           <span className="paper-commit-message" style={{ fontWeight: selected ? 700 : undefined }}>
             {commit.message.split('\n')[0]}
           </span>
