@@ -1010,7 +1010,7 @@ ${
   \ifdefined\pdfpagewidth \global\pdfpagewidth=\paperwidth \fi
   \ifdefined\pagewidth \global\pagewidth=\paperwidth \fi
 }
-\AddToHook{shipout/foreground}{\put(18,-18){\makebox[0pt][l]{\normalfont\sffamily\scriptsize\color{gray}${escapeNote(header)}}}}
+${header ? String.raw`\AddToHook{shipout/foreground}{\put(18,-18){\makebox[0pt][l]{\normalfont\sffamily\scriptsize\color{gray}${escapeNote(header)}}}}` : ''}
 \makeatother
 % ---- paper-review 끝 ----
 `

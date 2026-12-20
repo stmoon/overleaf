@@ -7,7 +7,8 @@ export type GitBase = { ref: string | null; label: string | null; enabled: boole
 const ENABLED_KEY = 'paper-git-colors'
 function loadEnabled() {
   try {
-    return localStorage.getItem(ENABLED_KEY) !== '0'
+    // 바뀐 곳 색 보기는 늘 켠다 (끄는 체크 상자는 없앴다)
+    return true
   } catch {
     return true
   }

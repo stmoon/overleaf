@@ -1,6 +1,6 @@
 // Git 패널: 커밋, 브랜치 생성·전환, 커밋 기록, 원격 push.
 // 바뀐 곳은 편집기에 색으로 보인다 (기본: 마지막 커밋 이후. 기록에서 커밋을 누르면 그 커밋 이후)
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { KeyboardEvent, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import RailPanelHeader from '@/features/ide-react/components/rail/rail-panel-header'
 import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
@@ -51,18 +51,36 @@ function CommitRow({
   onSelect: () => void
 }) {
   return (
-    <li className={`paper-commit ${selected ? 'selected' : ''}`}>
-      <button
-        type="button"
+    <li
+      className={`paper-commit ${selected ? 'selected' : ''}`}
+      style={{
+        border: `1px solid ${selected ? '#2563eb' : 'transparent'}`,
+        background: selected ? 'rgba(37,99,235,.08)' : undefined,
+        borderRadius: 6,
+        marginBottom: 2,
+      }}
+    >
+      <label
         className="paper-commit-summary"
-        onClick={onSelect}
-        title={`${commit.shortHash} · ${commit.author.name} · ${formatDate(commit.date)}\n누르면 이 커밋 이후 바뀐 곳을 편집기에 색으로 보입니다`}
+        title={`${commit.shortHash} · ${commit.author.name} · ${formatDate(commit.date)}`}
+        style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', margin: 0, padding: '4px 6px' }}
       >
-        <span className="paper-commit-message">{commit.message.split('\n')[0]}</span>
-        <span className="paper-commit-meta" style={{ display: 'block', fontSize: '0.85em', opacity: 0.7, fontWeight: 400 }}>
-          {commitTime(commit.date)} · {commit.author.name}
+        <input
+          type="radio"
+          name="paper-git-base"
+          checked={selected}
+          onChange={onSelect}
+          style={{ marginTop: 4, accentColor: '#2563eb' }}
+        />
+        <span>
+          <span className="paper-commit-message" style={{ fontWeight: selected ? 700 : undefined }}>
+            {commit.message.split('\n')[0]}
+          </span>
+          <span className="paper-commit-meta" style={{ display: 'block', fontSize: '0.85em', opacity: 0.7, fontWeight: 400 }}>
+            {commitTime(commit.date)} · {commit.author.name}
+          </span>
         </span>
-      </button>
+      </label>
     </li>
   )
 }
@@ -281,30 +299,18 @@ export default function PaperGitPanel() {
 
         <section className="paper-section">
           <div className="paper-section-label">커밋</div>
-          <label className="paper-muted" style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}>
-            <input
-              type="checkbox"
-              checked={base.enabled}
-              onChange={e => setGitColors(e.target.checked)}
-            />
-            바뀐 곳을 편집기에 색으로 보기
-            {base.enabled && (
-              <span>
-                ({base.ref ? `기준: ${base.label}` : '기준: 마지막 커밋'})
-              </span>
-            )}
-          </label>
-          {base.enabled && (
-            <div className="paper-muted" style={{ fontSize: 12 }}>
-              <span style={{ background: 'rgba(250,204,21,.3)', padding: '0 4px' }}>바뀐 문장</span> · 줄 번호를 누르고 있으면 기준 커밋의 글
-            </div>
-          )}
           <OLFormControl
             as="textarea"
             rows={2}
             value={message}
-            placeholder="커밋 메시지 (무엇을 바꿨나)"
+            placeholder="커밋 메시지 (Enter 로 커밋, 줄바꿈은 Shift+Enter)"
             onChange={event => setMessage(event.target.value)}
+            onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+              // Enter: 바로 커밋 (한글 조합 중 Enter 는 글자 확정이므로 넘긴다)
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              if (message.trim() && busy === null) commit()
+            }}
           />
           <div className="paper-actions">
             <OLButton
@@ -322,10 +328,6 @@ export default function PaperGitPanel() {
 
         <section className="paper-section">
           <div className="paper-section-label">변경 표시 PDF</div>
-          <div className="paper-muted" style={{ fontSize: 12 }}>
-            {base.ref ? `기준: ${base.label}` : '기준: 마지막 커밋'} 이후 바뀐 문장은 노란색으로 칠하고, 풀리지 않은
-            코멘트는 옆 여백에 적은 PDF 를 받습니다. 기준은 아래 기록에서 커밋을 눌러 바꿉니다. (1분쯤 걸립니다)
-          </div>
           <div className="paper-actions">
             <OLButton
               variant="secondary"
@@ -342,20 +344,20 @@ export default function PaperGitPanel() {
 
         <section className="paper-section">
           <div className="paper-section-label">
-            기록 <span className="paper-muted" style={{ fontWeight: 400 }}>(누르면 그 커밋 이후 바뀐 곳을 색으로)</span>
+            기록
           </div>
           {commits.length === 0 ? (
             <div className="paper-muted">커밋 기록이 없습니다.</div>
           ) : (
             <ul className="paper-commit-list">
-              {commits.map(c => (
+              {commits.map((c, i) => (
                 <CommitRow
                   key={c.hash}
                   commit={c}
-                  selected={base.ref === c.hash}
+                  // 따로 고르지 않았으면 마지막 커밋(맨 위)이 기준이다
+                  selected={base.ref ? base.ref === c.hash : i === 0}
                   onSelect={() => {
-                    // 다시 누르면 마지막 커밋 기준으로
-                    if (base.ref === c.hash) setGitBase(null)
+                    if (i === 0) setGitBase(null)
                     else setGitBase(c.hash, c.message.split('\n')[0].slice(0, 30))
                     if (!base.enabled) setGitColors(true)
                   }}

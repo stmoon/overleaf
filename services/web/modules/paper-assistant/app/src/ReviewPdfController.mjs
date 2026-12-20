@@ -152,17 +152,8 @@ async function reviewPdf(req, res, next) {
       marked[path] = { ...doc, lines: r.text.split('\n') }
     }
 
-    // 기준 커밋 이름·날짜 (머리글)
-    let baseLabel = commit ? commit.slice(0, 7) : ref
-    try {
-      const log = await PaperServiceClient.git('GET', `/projects/${projectId}/log`, { query: { limit: 300 } })
-      const c = (log.commits || []).find(x => commit && x.hash === commit)
-      if (c) baseLabel = `${c.hash.slice(0, 7)} “${c.message.split('\n')[0].slice(0, 40)}” (${String(c.date).slice(0, 10)})`
-    } catch {}
-    const now = new Date()
-    const p2 = n => String(n).padStart(2, '0')
-    const made = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`
-    const header = `변경 표시 — 기준 커밋 ${baseLabel} 이후 바뀐 문장(노란색), 코멘트 ${stats.comments}개(파란색) · ${made} 생성`
+    // 쪽 위 머리글은 넣지 않는다 (설명 글이 필요 없다는 요청)
+    const header = ''
 
     const rootText = marked[rootPath].lines.join('\n')
     const build = simple => {
