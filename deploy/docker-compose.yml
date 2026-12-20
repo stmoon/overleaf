@@ -22,8 +22,8 @@ services:
     volumes:
       - overleaf-data:/var/lib/overleaf
     environment:
-      OVERLEAF_APP_NAME: ${OVERLEAF_APP_NAME:-Paper Overleaf}
-      OVERLEAF_NAV_TITLE: ${OVERLEAF_APP_NAME:-Paper Overleaf}
+      OVERLEAF_APP_NAME: ${OVERLEAF_APP_NAME:-SUVPaper}
+      OVERLEAF_NAV_TITLE: ${OVERLEAF_APP_NAME:-SUVPaper}
       OVERLEAF_HEADER_IMAGE_URL: ${OVERLEAF_HEADER_IMAGE_URL:-/img/paper-brand/paperdrone-64.png}
       OVERLEAF_SITE_LANGUAGE: ${OVERLEAF_SITE_LANGUAGE:-ko}
       OVERLEAF_MAX_UPLOAD_MB: ${OVERLEAF_MAX_UPLOAD_MB:-500}

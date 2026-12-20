@@ -298,9 +298,26 @@
   padding: 6px 0 10px;
 }
 
-// 상단 바: 드론 아이콘(OVERLEAF_HEADER_IMAGE_URL) 을 정사각형으로, 제목 바로 앞에
-.navbar-brand .navbar-logo[style*='paper-brand'] {
-  width: 34px;
-  margin-right: 8px;
-  background-position: center;
+// 상단 바: 드론 아이콘(OVERLEAF_HEADER_IMAGE_URL) 을 제목과 같은 높이 가운데에, 제목(SUVPaper)은 Inter 굵게
+.navbar-brand:has(.navbar-logo[style*='paper-brand']) {
+  align-items: center;
+  gap: 10px;
+
+  .navbar-logo {
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    align-self: center;
+    background-position: center;
+    background-size: contain;
+  }
+
+  .navbar-title {
+    align-self: center;
+    font-family: 'Inter', var(--font-sans);
+    font-weight: 600;
+    font-size: 22px;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
 }
