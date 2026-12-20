@@ -24,6 +24,7 @@ services:
     environment:
       OVERLEAF_APP_NAME: ${OVERLEAF_APP_NAME:-Paper Overleaf}
       OVERLEAF_NAV_TITLE: ${OVERLEAF_APP_NAME:-Paper Overleaf}
+      OVERLEAF_HEADER_IMAGE_URL: ${OVERLEAF_HEADER_IMAGE_URL:-/img/paper-brand/paperdrone-64.png}
       OVERLEAF_SITE_LANGUAGE: ${OVERLEAF_SITE_LANGUAGE:-ko}
       OVERLEAF_MAX_UPLOAD_MB: ${OVERLEAF_MAX_UPLOAD_MB:-500}
       OVERLEAF_SITE_URL: ${OVERLEAF_SITE_URL:-http://localhost:8080}

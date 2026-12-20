@@ -297,3 +297,10 @@
   gap: 6px;
   padding: 6px 0 10px;
 }
+
+// 상단 바: 드론 아이콘(OVERLEAF_HEADER_IMAGE_URL) 을 정사각형으로, 제목 바로 앞에
+.navbar-brand .navbar-logo[style*='paper-brand'] {
+  width: 34px;
+  margin-right: 8px;
+  background-position: center;
+}

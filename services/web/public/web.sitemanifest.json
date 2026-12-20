@@ -1,10 +1,15 @@
 {
-  "name": "Overleaf",
+  "name": "Paper Overleaf",
   "icons": [
     {
-      "src": "/overleaf-logo.svg",
-      "type": "image/svg+xml",
-      "sizes": "any"
+      "src": "/img/paper-brand/paperdrone-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    },
+    {
+      "src": "/sl-touch-icon-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192"
     }
   ],
   "theme_color": "#1b222c",
