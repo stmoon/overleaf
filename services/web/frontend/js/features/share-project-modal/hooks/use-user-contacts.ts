@@ -28,9 +28,13 @@ function buildContact(contact: Omit<Contact, 'name' | 'display'>): Contact {
   // the name is not just the default "email prefix as first name"
   const hasName = contact.last_name || contact.first_name !== emailPrefix
 
-  const name = hasName
-    ? [contact.first_name, contact.last_name].filter(Boolean).join(' ')
-    : ''
+  // paper-assistant: 한글 이름은 성+이름 순서로 붙여 쓴다 ("시운 송" → "송시운") — "송시운" 으로 찾을 수 있게
+  const hangul = /[\u3131-\uD79D]/.test(`${contact.first_name}${contact.last_name}`)
+  const name = !hasName
+    ? ''
+    : hangul
+      ? `${contact.last_name || ''}${contact.first_name || ''}`.replace(/\s+/g, '')
+      : [contact.first_name, contact.last_name].filter(Boolean).join(' ')
 
   return {
     ...contact,
