@@ -1,4 +1,5 @@
 import PaperAssistantRouter from './app/src/PaperAssistantRouter.mjs'
+import { registeredContacts } from './app/src/RegisteredContacts.mjs'
 
 /**
  * 마크다운 논문 작성 지원 모듈
@@ -12,6 +13,12 @@ import PaperAssistantRouter from './app/src/PaperAssistantRouter.mjs'
 /** @type {WebModule} */
 const PaperAssistantModule = {
   router: PaperAssistantRouter,
+  hooks: {
+    promises: {
+      // 공유 창 사람 고르기: 이 서버에 등록된 사용자 전원
+      getContacts: registeredContacts,
+    },
+  },
 }
 
 export default PaperAssistantModule
