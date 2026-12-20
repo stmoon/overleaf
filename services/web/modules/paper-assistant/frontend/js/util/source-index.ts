@@ -59,5 +59,5 @@ export function matchSource(paragraphs: SourceParagraph[], around: string) {
       bestScore = score
     }
   }
-  return best ? { paragraph: best.paragraph, sentence: best.sentence } : null
+  return best ? { paragraph: best.paragraph, sentence: best.sentence, score: bestScore } : null
 }

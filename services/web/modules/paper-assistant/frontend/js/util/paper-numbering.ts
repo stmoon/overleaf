@@ -171,24 +171,27 @@ function parasOfFile(file: string, text: string) {
   return hit.paras
 }
 
-/** PDF 에서 누른 곳 앞뒤 글이 열린 파일이 아닌 다른 원고 파일의 문장이면: 그 파일과 문장 첫 줄 */
-export function matchOtherFile(around: string): { file: string; line: number } | null {
+/**
+ * PDF 에서 누른 곳 앞뒤 글이 열린 파일이 아닌 다른 원고 파일의 문장이면: 그 파일과 문장 첫 줄.
+ * score 는 matchSource 점수 (열린 파일의 일치와 견줄 때 쓴다)
+ */
+export function matchOtherFile(around: string): { file: string; line: number; score: number } | null {
   const c = numbering()
   if (!c) return null
-  let best: { file: string; line: number; size: number } | null = null
+  let best: { file: string; line: number; size: number; score: number } | null = null
   for (const file of c.byFile.keys()) {
     if (file === openPath) continue
     const text = c.ms.docs[file]
     if (!text) continue
     const m = matchSource(parasOfFile(file, text), around)
     if (!m) continue
-    // 여러 파일에서 맞으면 짧은 문장(더 정확히 맞은 것)
+    // 여러 파일에서 맞으면 점수가 높은 것, 같으면 짧은 문장(더 정확히 맞은 것)
     const size = m.sentence.to - m.sentence.from
-    if (!best || size < best.size) {
-      best = { file, line: text.slice(0, m.sentence.from).split('\n').length, size }
+    if (!best || m.score > best.score || (m.score === best.score && size < best.size)) {
+      best = { file, line: text.slice(0, m.sentence.from).split('\n').length, size, score: m.score }
     }
   }
-  return best && { file: best.file, line: best.line }
+  return best && { file: best.file, line: best.line, score: best.score }
 }
 
 /** 원고를 새로 받을 때마다 바뀌는 번호 (Visual 의 \input 그림을 다시 그릴 때) */

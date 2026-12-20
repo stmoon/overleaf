@@ -291,9 +291,12 @@ export class PdfReader {
     const around = exactText
       ? text.slice(Math.max(0, a - 80), Math.min(text.length, b + 80))
       : this.aroundAt(Math.floor((a + b) / 2))
-    const m = matchSource(sourceParagraphs(view.state.doc), around)
+    let m = matchSource(sourceParagraphs(view.state.doc), around)
+    const better = matchOtherFile(around)
+    // 열린 파일에 비슷한 문장이 있어도, 다른 원고 파일의 문장이 더 잘 맞으면 그쪽이다
+    if (m && better && better.score > m.score) m = null
     if (!m) {
-      const other = matchOtherFile(around)
+      const other = better
       if (!other) return 'missing'
       return { file: other.file, line: other.line, retry: () => this.pickRange(a, b, exactText) }
     }
@@ -845,7 +848,14 @@ export class PdfReader {
   sourceAt(global: number) {
     const view = editorBridge.getView()
     if (!view || !this.index) return null
-    return matchSource(sourceParagraphs(view.state.doc), this.aroundAt(global))
+    const around = this.aroundAt(global)
+    const m = matchSource(sourceParagraphs(view.state.doc), around)
+    // 열린 파일의 비슷한 문장(단어 몇 개만 겹침)보다 다른 원고 파일의 문장이 더 잘 맞으면 그 파일을 연다
+    if (m) {
+      const other = matchOtherFile(around)
+      if (other && other.score > m.score) return null
+    }
+    return m
   }
 
   /** 다른 원고 파일에서 그 문장을 찾으면 그 파일을 그 줄에서 연다 */
