@@ -23,7 +23,6 @@ block content
 									th 이메일
 									th 이름
 									th 소속
-									th 가입 목적
 									th
 							tbody
 								each r in pending
@@ -32,7 +31,6 @@ block content
 										td #{r.email}
 										td #{[r.first_name, r.last_name].filter(Boolean).join(' ')}
 										td #{r.affiliation}
-										td(style='white-space:pre-wrap;max-width:320px') #{r.reason}
 										td.text-nowrap
 											form.d-inline(action='/paper/admin/signups/' + r._id method='POST')
 												input(name='_csrf' type='hidden' value=csrfToken)

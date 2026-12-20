@@ -37,9 +37,6 @@ block content
 							label.form-label(for='suAff') 소속
 							input#suAff.form-control(name='affiliation' type='text' maxlength='120' required placeholder='예: 충북대학교 ○○학과 / ○○연구실' value=form.affiliation || '')
 						.mb-3
-							label.form-label(for='suReason') 가입 목적
-							textarea#suReason.form-control(name='reason' rows='3' maxlength='1000' required placeholder='예: ○○ 교수님 연구실 논문 공동 작성') #{form.reason || ''}
-						.mb-3
 							label.form-label(for='suPw') 비밀번호 (8자 이상)
 							input#suPw.form-control(name='password' type='password' minlength='8' maxlength='72' required autocomplete='new-password')
 						.mb-3

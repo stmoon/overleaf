@@ -1,5 +1,5 @@
 // 가입 요청 → 관리자 승인 → 계정 생성
-//  - GET/POST /paper/signup: 누구나 가입을 요청한다 (이메일·이름·소속·가입 목적·비밀번호).
+//  - GET/POST /paper/signup: 누구나 가입을 요청한다 (이메일·이름·소속·비밀번호).
 //    비밀번호는 bcrypt 해시로만 보관한다 (메일 서버가 없어 승인 뒤 비밀번호 설정 메일을 보낼 수 없으므로)
 //  - GET /paper/admin/signups: 사이트 관리자가 요청을 보고 승인·거절한다
 //  - 승인하면 그 이메일로 계정을 만들고 요청 때 정한 비밀번호를 그대로 넣는다 → 바로 로그인할 수 있다
@@ -46,7 +46,6 @@ function validate(form, password, confirm) {
   if (!form.email || AuthenticationManager.validateEmail(form.email)) return '이메일 주소를 확인해 주세요.'
   if (!form.first_name) return '이름을 적어 주세요.'
   if (!form.affiliation) return '소속을 적어 주세요.'
-  if (!form.reason) return '가입 목적을 적어 주세요.'
   if (password !== confirm) return '비밀번호 확인이 같지 않습니다.'
   const bad = AuthenticationManager.validatePassword(password, form.email)
   if (bad) {
@@ -67,7 +66,6 @@ async function submitSignup(req, res) {
     first_name: clip(body.first_name, 60),
     last_name: clip(body.last_name, 60),
     affiliation: clip(body.affiliation, 120),
-    reason: clip(body.reason, 1000),
   }
   const password = String(body.password ?? '')
   const error = validate(form, password, String(body.confirm ?? ''))
