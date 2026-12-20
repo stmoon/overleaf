@@ -6,6 +6,9 @@ import { loadMathJax } from '@/features/mathjax/load-mathjax'
 import { ensureMathMacros } from './math-macros'
 import { LatexContext, latexToHtml, matchBrace } from './latex-html'
 import { paragraphsOf } from './prep-text'
+import { compileInfo } from './compile-info'
+import { figureSyncLines } from './figure-crop'
+import { locateFigure, renderFigure } from './pdf-figure'
 import { manuscriptText, numberInFile, openFileAt, resolveInputPath } from './paper-numbering'
 
 export type IncludeOptions = {
@@ -154,6 +157,10 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
           const inner = text.slice(p + em[0].length, end)
           const stop = end + endTag.length
           const el = renderEnv(env, text.slice(p, stop), inner, opts)
+          // 그림·표: 열린 파일의 그림처럼 컴파일된 PDF 에서 그 자리를 잘라 보인다 (못 찾으면 캡션 글 그대로)
+          if (el && el.classList.contains('paper-include-float')) {
+            cropFloat(el, path, lineOf(text, p), env, text.slice(p, stop), opts)
+          }
           if (el) {
             clickable(el, p)
             box.append(el)
@@ -178,6 +185,42 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
       })
       .catch(() => {})
   }
+}
+
+/** \input 파일 안의 그림 환경 → PDF 에서 잘라 그 자리에 그린다 */
+function cropFloat(el: HTMLElement, path: string, firstLine: number, env: string, whole: string, opts: IncludeOptions) {
+  const info = compileInfo()
+  if (!info?.pdfUrl) return
+  const label = (whole.match(/\\caption\b[\s\S]*?\\label\{([^}]*)\}/) || whole.match(/\\label\{([^}]*)\}/))?.[1]?.trim() || null
+  // 그림 번호는 aux 의 라벨 번호로 (모르면 번호 확인 없이)
+  let number: string | null = null
+  if (label && env.startsWith('figure') && /\\caption\b/.test(whole)) {
+    const n = opts.ctx.ref?.('ref', label)
+    if (n && /^\d+[a-z]?$/.test(n)) number = n.replace(/[a-z]+$/, '')
+  }
+  const file = path.replace(/^\//, '')
+  locateFigure({ ...info, file }, firstLine, figureSyncLines(whole), label, number)
+    .then(async loc => {
+      if (!loc || !el.isConnected) return
+      const w = loc.crop.x1 - loc.crop.x0
+      const h = loc.crop.y1 - loc.crop.y0
+      const frame = document.createElement('div')
+      frame.className = 'paper-include-crop'
+      frame.style.cssText = `margin:0 auto;width:min(100%, ${Math.round(w * 1.6)}px);aspect-ratio:${w.toFixed(2)} / ${h.toFixed(2)}`
+      const canvas = document.createElement('canvas')
+      canvas.style.cssText = 'display:block;width:100%;height:100%'
+      frame.append(canvas)
+      const caption = Array.from(el.childNodes)
+      el.replaceChildren(frame)
+      const px = Math.ceil(Math.max(frame.getBoundingClientRect().width, 300) * (window.devicePixelRatio || 1))
+      try {
+        await renderFigure(canvas, loc, px)
+        el.classList.add('paper-include-float-cropped')
+      } catch {
+        el.replaceChildren(...caption)
+      }
+    })
+    .catch(() => {})
 }
 
 function renderEnv(env: string, whole: string, inner: string, opts: IncludeOptions): HTMLElement | null {
@@ -255,4 +298,5 @@ export const INCLUDE_THEME = {
     borderRadius: '4px',
   },
   '.paper-include-float-kind': { color: '#6b7280', fontWeight: 600 },
+  '.paper-include-float.paper-include-float-cropped': { background: 'transparent', padding: '4px 0' },
 }

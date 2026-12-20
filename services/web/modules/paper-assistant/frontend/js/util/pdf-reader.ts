@@ -349,7 +349,12 @@ export class PdfReader {
       for (const sen of p.sentences.slice(0, 3)) {
         const ps = bestPdfSentence(index.sentences, sen.key)
         if (ps) {
+          // 본문에 붙은 제목("3) Reference Generation: The objective …")은 PDF 문장 안에 섞여 있다:
+          // 문장 머리가 아니라 원고 문장의 첫 단어가 나오는 자리를 기준으로 한다
           anchor = ps.from
+          const re = firstWordsRe(sen.key)
+          const m = re?.exec(index.text.slice(ps.from, ps.to))
+          if (m) anchor = ps.from + m.index
           break
         }
       }
