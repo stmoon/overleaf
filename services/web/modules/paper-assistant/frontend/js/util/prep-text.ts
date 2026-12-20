@@ -200,7 +200,7 @@ export function paragraphsOf(doc: string): SourceParagraph[] {
       if (floatEnd.test(line)) floatEnd = null
       continue
     }
-    const float = line.match(/^\s*\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tabular\*?|tabularx|tikzpicture)\}/)
+    const float = line.match(/^\s*\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tabular\*?|tabularx|tikzpicture|algorithm\*?|algorithmic|algorithm2e|lstlisting|verbatim\*?|minted)\}/)
     if (float) {
       flush()
       const name = float[1].replace('*', '\\*')

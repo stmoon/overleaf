@@ -150,7 +150,7 @@ export function paragraphsOf(doc) {
       continue
     }
     const float = line.match(
-      /^\s*\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tabular\*?|tabularx|tikzpicture)\}/
+      /^\s*\\begin\{(figure\*?|table\*?|sidewaysfigure|sidewaystable|wrapfigure|wraptable|tabular\*?|tabularx|tikzpicture|algorithm\*?|algorithmic|algorithm2e|lstlisting|verbatim\*?|minted)\}/
     )
     if (float) {
       flush()

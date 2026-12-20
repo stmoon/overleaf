@@ -979,6 +979,25 @@ ${
 \newcommand{\paperWho}[1]{\textbf{#1}:}
 \newcommand{\paperCmt}[2]{\todo[color=paperCmtBg,linecolor=paperCmtLine,bordercolor=paperCmtLine]{\textbf{#1}\ #2}}
 \newcommand{\paperNote}[3]{\todo[color=paperNoteBg,linecolor=paperNoteLine,bordercolor=paperNoteLine]{\textbf{#1} (#2)\par{\tiny #3}}}
+% 여백 노트는 실제로 찍힌 가로 위치(앞 컴파일의 aux)로 왼쪽·오른쪽 여백을 정한다.
+% 2단 문서에서 큰 그림(figure*) 때문에 단이 밀리면 LaTeX 의 "몇째 단" 정보가 틀려 왼쪽 단 노트가 단 사이로 나오기 때문
+\ifdefined\pdfsavepos\else\ifdefined\savepos\let\pdfsavepos\savepos\let\pdflastxpos\lastxpos\fi\fi
+\newcount\paper@mpin \newcount\paper@mpout
+\def\paperMpX#1#2{\expandafter\xdef\csname paper@mpx@#1\endcsname{#2}}
+\def\paper@mark{\global\advance\paper@mpin\@ne
+  \ifdefined\pdfsavepos\pdfsavepos
+    \edef\paper@tmp{\noexpand\write\noexpand\@auxout{\noexpand\string\noexpand\paperMpX{\the\paper@mpin}{\noexpand\the\noexpand\pdflastxpos}}}\paper@tmp
+  \fi}
+\let\paper@origmarginpar\marginpar
+\def\marginpar{\paper@mark\paper@origmarginpar}
+\let\paper@origaddmp\@addmarginpar
+\def\@addmarginpar{\global\advance\paper@mpout\@ne
+  \expandafter\ifx\csname paper@mpx@\the\paper@mpout\endcsname\relax \paper@origaddmp
+  \else
+    \edef\paper@restore{\if@firstcolumn\noexpand\@firstcolumntrue\else\noexpand\@firstcolumnfalse\fi}%
+    \ifdim\csname paper@mpx@\the\paper@mpout\endcsname sp<.5\paperwidth \@firstcolumntrue\else\@firstcolumnfalse\fi
+    \paper@origaddmp \paper@restore
+  \fi}
 \newlength\paperRvW \setlength\paperRvW{2.2in}
 \AddToHook{begindocument/end}{%
   \dimen@=\dimexpr1in+\hoffset+\oddsidemargin\relax
