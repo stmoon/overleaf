@@ -1,6 +1,7 @@
 // Visual 편집기에서 \input·\include 한 장절 파일을 그 자리에 PDF 처럼 그린다 (읽기 전용).
 //  - 제목(\section …)·문단(논문 번호 P 와 함께)·수식·목록·그림/표 캡션을 그리고, 설정 줄·주석은 뺀다
-//  - 누르면 그 파일의 그 줄이 편집기에 열린다 (고치기는 그 파일에서)
+//  - 누르면 그 자리에서 LaTeX 원문 편집 칸이 열리고, 저장하면 연결된 파일의 그 부분이 바뀐다
+//    (Ctrl/⌘+누르기는 예전처럼 그 파일의 그 줄을 편집기에 연다)
 //  - 안의 \input 도 따라 그린다 (깊이 5까지)
 import { loadMathJax } from '@/features/mathjax/load-mathjax'
 import { ensureMathMacros } from './math-macros'
@@ -9,7 +10,9 @@ import { paragraphsOf } from './prep-text'
 import { compileInfo } from './compile-info'
 import { figureSyncLines } from './figure-crop'
 import { locateFigure, renderFigure } from './pdf-figure'
-import { manuscriptText, numberInFile, openFileAt, resolveInputPath } from './paper-numbering'
+import { manuscriptText, numberInFile, openFileAt, patchManuscriptDoc, refreshNumbering, resolveInputPath } from './paper-numbering'
+import { postJSON } from '@/infrastructure/fetch-json'
+import getMeta from '@/utils/meta'
 
 export type IncludeOptions = {
   ctx: LatexContext
@@ -45,7 +48,7 @@ export function renderInclude(name: string, fromPath: string | null, opts: Inclu
   }
   const tag = document.createElement('div')
   tag.className = 'paper-include-tag'
-  tag.textContent = `${path.slice(1)} · 누르면 이 파일에서 고치기`
+  tag.textContent = `${path.slice(1)} · 누르면 여기서 바로 고치기 (Ctrl/⌘+누르기: 파일 열기)`
   box.append(tag)
   if (depth > 5) return box
   renderBody(box, text, path, opts, depth)
@@ -59,16 +62,19 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
     const i = paras.findIndex(p => p.from >= from && p.from < to)
     return i < 0 ? null : numberInFile(path, i)
   }
-  const clickable = (el: HTMLElement, pos: number) => {
+  const clickable = (el: HTMLElement, pos: number, end: number) => {
     el.dataset.line = String(lineOf(text, pos))
     el.addEventListener('mousedown', e => {
+      if (el.dataset.editing) return // 편집 칸 안에서는 커서를 둘 수 있게
       e.preventDefault()
       e.stopPropagation()
     })
     el.addEventListener('click', e => {
+      if (el.dataset.editing) return
       e.preventDefault()
       e.stopPropagation()
-      openFileAt(path, Number(el.dataset.line))
+      if (e.ctrlKey || e.metaKey) openFileAt(path, Number(el.dataset.line))
+      else editInPlace(el, path, text, pos, end)
     })
   }
   const math: HTMLElement[] = []
@@ -93,7 +99,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
     const body = document.createElement('span')
     body.innerHTML = latexToHtml(src, opts.ctx)
     p.append(body)
-    clickable(p, start)
+    clickable(p, start, end)
     box.append(p)
     if (/\$|\\\(|\\\[/.test(src)) math.push(p)
   }
@@ -132,7 +138,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
           const el = document.createElement('div')
           el.className = `paper-include-h ol-cm-heading ol-cm-command-${hm[1]}`
           el.innerHTML = latexToHtml(text.slice(open + 1, close), opts.ctx)
-          clickable(el, p)
+          clickable(el, p, text.indexOf('\n', close) < 0 ? text.length : text.indexOf('\n', close))
           box.append(el)
           i = text.indexOf('\n', close) < 0 ? text.length : text.indexOf('\n', close) + 1
           continue
@@ -162,7 +168,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
             cropFloat(el, path, lineOf(text, p), env, text.slice(p, stop), opts)
           }
           if (el) {
-            clickable(el, p)
+            clickable(el, p, stop)
             box.append(el)
             if (el.dataset.math) math.push(el)
           }
@@ -185,6 +191,76 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
       })
       .catch(() => {})
   }
+}
+
+/** 그린 블록을 LaTeX 원문 편집 칸으로 바꾼다. Ctrl+Enter·칸 밖 누르기 = 저장, Esc = 취소 */
+function editInPlace(el: HTMLElement, path: string, text: string, from: number, to: number) {
+  const original = text.slice(from, to).replace(/\s+$/, '')
+  if (!original.trim()) return
+  el.dataset.editing = '1'
+  el.classList.add('paper-include-editing')
+  const shown = Array.from(el.childNodes)
+  const ta = document.createElement('textarea')
+  ta.className = 'paper-include-edit'
+  ta.value = original
+  ta.spellcheck = false
+  const hint = document.createElement('div')
+  hint.className = 'paper-include-edit-hint'
+  hint.textContent = `${path.slice(1)} · Ctrl+Enter 또는 칸 밖을 누르면 저장 · Esc 취소`
+  el.replaceChildren(ta, hint)
+  const fit = () => {
+    ta.style.height = 'auto'
+    ta.style.height = `${ta.scrollHeight + 2}px`
+  }
+  let busy = false
+  let done = false
+  const close = () => {
+    done = true
+    delete el.dataset.editing
+    el.classList.remove('paper-include-editing')
+    el.replaceChildren(...shown)
+  }
+  const save = async () => {
+    if (busy || done) return
+    const next = ta.value
+    if (next === original) return close()
+    busy = true
+    hint.textContent = '저장하는 중…'
+    try {
+      const r = await postJSON<{ ok: boolean; text: string }>(`/project/${getMeta('ol-project_id')}/paper/include-edit`, {
+        body: { path, from, original, text: next },
+      })
+      done = true
+      // 바뀐 파일 글을 곧바로 넣어 다시 그린다 (이 요소도 새로 그려진다), 이어서 서버 글로 맞춘다
+      patchManuscriptDoc(path, r.text)
+      refreshNumbering()
+    } catch (err: any) {
+      busy = false
+      hint.classList.add('paper-include-edit-error')
+      hint.textContent = `저장하지 못했습니다: ${err?.data?.error || err?.message || err} — Esc 로 취소`
+    }
+  }
+  ta.addEventListener('input', fit)
+  ta.addEventListener('keydown', e => {
+    e.stopPropagation()
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      close()
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+      e.preventDefault()
+      save()
+    }
+  })
+  for (const type of ['mousedown', 'click', 'keyup', 'keypress', 'paste', 'cut', 'copy']) {
+    ta.addEventListener(type, e => e.stopPropagation())
+  }
+  ta.addEventListener('blur', () => {
+    if (!done && !busy && !hint.classList.contains('paper-include-edit-error')) save()
+  })
+  requestAnimationFrame(() => {
+    fit()
+    ta.focus()
+  })
 }
 
 /** \input 파일 안의 그림 환경 → PDF 에서 잘라 그 자리에 그린다 */
@@ -284,6 +360,24 @@ export const INCLUDE_THEME = {
     transition: 'opacity .15s',
   },
   '.paper-include:hover > .paper-include-tag': { opacity: 0.9 },
+  '.paper-include-editing': { cursor: 'text' },
+  '.paper-include-edit': {
+    display: 'block',
+    width: '100%',
+    minHeight: '3em',
+    padding: '6px 8px',
+    font: '13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace',
+    color: '#111827',
+    background: '#fff',
+    border: '1px solid #7c3aed',
+    borderRadius: '4px',
+    resize: 'vertical',
+    whiteSpace: 'pre-wrap',
+    textIndent: 0,
+    outline: 'none',
+  },
+  '.paper-include-edit-hint': { fontSize: '11px', color: '#7c3aed', margin: '2px 0 6px', fontFamily: 'system-ui, sans-serif' },
+  '.paper-include-edit-hint.paper-include-edit-error': { color: '#dc2626' },
   '.paper-include-missing': { color: '#9ca3af', fontStyle: 'italic' },
   '.paper-include-h': { margin: '.6em 0 .2em' },
   '.paper-include-p': { margin: '0 0 .7em', textIndent: 0 },

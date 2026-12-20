@@ -80,6 +80,15 @@ export function setDocOpener(fn: ((docId: string, line: number) => void) | null)
   opener = fn
 }
 
+/** 한 파일의 글을 바로 바꿔 넣는다 (Visual 에서 \input 부분을 고친 직후, 서버 글을 다시 받기 전에) */
+export function patchManuscriptDoc(path: string, text: string) {
+  if (!ms) return
+  ms = { ...ms, docs: { ...ms.docs, [withSlash(path)]: text } }
+  cache = null
+  msVersion++
+  notify()
+}
+
 /** 원고 글을 서버에서 다시 받는다 (컴파일·다른 파일 열기 뒤) */
 export async function refreshNumbering() {
   if (!projectId) return
@@ -91,7 +100,8 @@ export async function refreshNumbering() {
   const id = projectId
   try {
     const r = await getJSON<Manuscript>(`/project/${id}/paper/manuscript`)
-    if (id === projectId) {
+    // 글이 그대로면 다시 그리지 않는다 (Visual 에서 \input 부분을 고치는 중에 편집 칸이 날아가지 않게)
+    if (id === projectId && JSON.stringify(r) !== JSON.stringify(ms)) {
       ms = r
       cache = null
       msVersion++
