@@ -1,0 +1,71 @@
+% IEEE Access 원고 (SUVPaper 템플릿 — Mesh Boundary-Based Blind-Spot Detection 논문 양식)
+% 절마다 sections/ 의 파일로 나눠 쓴다. 투고 전 \doi·\history 는 편집부가 채운다.
+\documentclass{ieeeaccess}
+\usepackage{cite}
+\usepackage{float}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{textcomp}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{stfloats}
+\usepackage[hidelinks]{hyperref}
+\usepackage[normalem]{ulem}
+\usepackage{xcolor}
+\newcommand{\rv}[1]{\textcolor{red}{#1}}  % 수정본 표시 (revision markup)
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\history{Date of publication xxxx 00, 0000, date of current version xxxx 00, 0000.}
+\doi{10.1109/ACCESS.2017.DOI}
+
+\title{Title of the Paper}
+\author{\uppercase{First Author}\authorrefmark{1},
+\uppercase{and SungTae Moon}\authorrefmark{1}}
+\address[1]{Department of Intelligent Systems \& Robotics, Chungbuk National University, Cheongju, Republic of Korea (e-mail: author@cbnu.ac.kr; stmoon@cbnu.ac.kr)}
+\tfootnote{This work was supported by ... (grant number).}
+
+\markboth
+{Author \headeretal: Title of the Paper}
+{Author \headeretal: Title of the Paper}
+
+\corresp{Corresponding author: SungTae Moon (e-mail: stmoon@cbnu.ac.kr).}
+
+\begin{abstract}
+Write the abstract here (a single paragraph of about 150--250 words): the problem and its importance, the limitations of existing approaches, the proposed method, the main experimental results with numbers, and the significance.
+\end{abstract}
+
+\begin{keywords}
+Keyword one, keyword two, keyword three, keyword four.
+\end{keywords}
+
+\titlepgskip=-21pt
+
+\maketitle
+
+\input{sections/01_introduction}
+\input{sections/02_related_work}
+\input{sections/03_problem}
+\input{sections/04_method}
+\input{sections/05_experiments}
+\input{sections/06_conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\begin{IEEEbiography}[{\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/author.png}}]
+{First Author} received the B.S. degree from ... He is currently pursuing the M.S. degree in the Department of Intelligent Systems \& Robotics at Chungbuk National University (CBNU), Cheongju, South Korea. His research interests include ...
+\end{IEEEbiography}
+
+\begin{IEEEbiography}[{\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/STMOON.jpg}}]
+{SungTae Moon} received his B.S. degree from Chonnam National University, Gwangju, South Korea, in 2005; his M.S. degree from the Gwangju Institute of Science and Technology (GIST), Gwangju, South Korea, in 2007; and his Ph.D. degree in aeronautical engineering from KAIST in 2021. From 2007 to 2010, he was at the Agency for Defense Development (ADD), where he developed a mission computer for aircraft. From 2011 to 2012, he was at the National Security Research Institute (NSRI) and worked in the area of security in embedded systems. From 2012 to 2022, he was a senior researcher with the Artificial Intelligence Research Division of the Korea Aerospace Research Institute (KARI). From 2022 to 2023, he was at Korea University of Technology and Education. Since 2023, he has been with Chungbuk National University (CBNU) in Cheongju, South Korea, where he is currently an assistant professor in Department of Intelligent Systems \& Robotics. His current research interests include swarming flight systems, navigation algorithms, and object detection based on deep learning.
+\end{IEEEbiography}
+
+\EOD
+
+\end{document}

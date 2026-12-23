@@ -4,7 +4,8 @@ import {
   Filter,
   useProjectListContext,
 } from '../../context/project-list-context'
-import TagsList from './tags-list'
+// paper-assistant: "태그 정리" 자리에 연구실 템플릿 목록
+import TemplatesList from '../../../../../../modules/paper-assistant/frontend/js/components/templates-list'
 import ProjectsFilterMenu from '../projects-filter-menu'
 import { Folder } from '@phosphor-icons/react'
 import { ActivePage } from '../../util/navigation-state'
@@ -76,7 +77,7 @@ export default function SidebarFilters({
       <li aria-hidden="true">
         <hr />
       </li>
-      <TagsList />
+      <TemplatesList />
     </ul>
   )
 }

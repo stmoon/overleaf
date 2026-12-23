@@ -13,6 +13,7 @@ import McpController from './McpController.mjs'
 import McpOAuth from './McpOAuth.mjs'
 import SignupController from './SignupController.mjs'
 import IncludeEditController from './IncludeEditController.mjs'
+import TemplateController from './TemplateController.mjs'
 import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
 
 const rateLimiters = {
@@ -28,6 +29,7 @@ const rateLimiters = {
   reviewPdf: new RateLimiter('paper-review-pdf', { points: 6, duration: 60 }),
   mcp: new RateLimiter('paper-mcp', { points: 240, duration: 60 }),
   oauth: new RateLimiter('paper-mcp-oauth', { points: 60, duration: 60 }),
+  template: new RateLimiter('paper-template', { points: 30, duration: 3600 }),
   includeEdit: new RateLimiter('paper-include-edit', { points: 120, duration: 60 }),
   signup: new RateLimiter('paper-signup', { points: 20, duration: 60 * 60 }),
 }
@@ -81,6 +83,10 @@ export default {
     webRouter.post('/paper/mcp/revoke', login, McpController.revokeTokens)
     webRouter.get('/oauth/consent', login, McpOAuth.consentPage)
     webRouter.post('/oauth/consent', login, McpOAuth.consentDecide)
+
+    // 프로젝트 목록 왼쪽 "템플릿" (TemplateController.mjs)
+    webRouter.get('/paper/templates', login, TemplateController.list)
+    webRouter.post('/paper/templates/:id/new', login, limit('template'), TemplateController.create)
 
     // Visual 에서 \input 으로 펼친 다른 파일의 글을 그 자리에서 고치기 (IncludeEditController.mjs)
     webRouter.post(

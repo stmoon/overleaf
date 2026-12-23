@@ -1,0 +1,8 @@
+{
+  "id": "ieee-access",
+  "title": "IEEE Access 논문",
+  "description": "IEEE Access 투고 양식 (ieeeaccess.cls). Mesh Boundary-Based Blind-Spot Detection 논문의 양식·구성을 따른 빈 원고",
+  "root": "main.tex",
+  "compiler": "pdflatex",
+  "defaultName": "새 IEEE Access 논문"
+}
