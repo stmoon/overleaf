@@ -8,6 +8,7 @@
 //  - algorithm       → 번호 매긴 줄, if/for/while 들여쓰기, 굵은 키워드
 // 그린 것을 누르면 커서가 들어가 LaTeX 원문을 고칠 수 있다.
 // Overleaf 본체의 visual/paper-visual-hooks.ts 에 함수를 넣어 연결한다.
+import { manuscriptColumnTypes } from '../util/column-types'
 import { EditorState, Extension, Prec, StateEffect, StateField, Text } from '@codemirror/state'
 import { Decoration, DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { isVisualState, toggleVisualEffect } from '@/features/source-editor/extensions/visual/visual'
@@ -865,6 +866,7 @@ paperVisualHooks.refLabel = (_state: EditorState, command: string, key: string) 
 paperVisualHooks.floatWidget = floatWidget
 paperVisualHooks.equationMath = equationMath
 paperVisualHooks.mathDefinitions = manuscriptMathMacros
+paperVisualHooks.columnTypes = manuscriptColumnTypes
 
 /** 새 컴파일 결과가 오면 aux 를 다시 읽고 장식을 다시 만든다 */
 const refresher = ViewPlugin.fromClass(

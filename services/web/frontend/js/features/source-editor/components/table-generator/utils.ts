@@ -1,3 +1,4 @@
+import { paperVisualHooks } from '../../extensions/visual/paper-visual-hooks'
 import { EditorState } from '@codemirror/state'
 import { SyntaxNode } from '@lezer/common'
 import { CellData, ColumnDefinition, TableData } from './tabular'
@@ -10,7 +11,7 @@ import {
   WidthSelection,
 } from './toolbar/column-width-modal/column-width'
 
-const COMMIT_CHARACTERS = ['c', 'l', 'r', 'p', 'm', 'b', '>']
+const COMMIT_CHARACTERS = ['c', 'l', 'r', 'p', 'm', 'b', 'X', '>']
 
 export type CellPosition = { from: number; to: number }
 export type RowPosition = {
@@ -37,9 +38,59 @@ function parseArgument(spec: string, startIndex: number): number {
   throw new Error('Missing closing brace')
 }
 
+const BUILTIN_COLUMN_CHARS = 'lcrpmbX|@!>< \n\t'
+
+/** paper-assistant: \newcolumntype 로 정의한 열 종류(Y, L{2.6cm} 등)를 정의대로 펼친다 */
+export function expandColumnTypes(
+  specification: string,
+  types: Record<string, { args: number; body: string }> | undefined
+): string {
+  if (!types || !Object.keys(types).length) return specification
+  let spec = specification
+  for (let round = 0; round < 5; round++) {
+    let out = ''
+    let changed = false
+    for (let i = 0; i < spec.length; i++) {
+      const char = spec.charAt(i)
+      if (char === '{') {
+        // 다른 열의 인자({2.6cm}, >{\raggedright} …) 는 그대로 넘긴다
+        const end = parseArgument(spec, i)
+        out += spec.slice(i, end + 1)
+        i = end
+        continue
+      }
+      const def = BUILTIN_COLUMN_CHARS.includes(char) ? undefined : types[char]
+      if (!def) {
+        out += char
+        continue
+      }
+      let body = def.body
+      let j = i
+      for (let a = 1; a <= def.args; a++) {
+        let k = j + 1
+        while (spec.charAt(k) === ' ') k++
+        if (spec.charAt(k) !== '{') break
+        const end = parseArgument(spec, k)
+        body = body.split(`#${a}`).join(spec.slice(k + 1, end))
+        j = end
+      }
+      out += body
+      i = j
+      changed = true
+    }
+    spec = out
+    if (!changed) break
+  }
+  return spec
+}
+
 export function parseColumnSpecifications(
-  specification: string
+  rawSpecification: string
 ): ColumnDefinition[] {
+  const specification = expandColumnTypes(
+    rawSpecification,
+    paperVisualHooks.columnTypes?.()
+  )
   const columns: ColumnDefinition[] = []
   let currentAlignment: ColumnDefinition['alignment'] | undefined
   let currentBorderLeft = 0
@@ -101,6 +152,25 @@ export function parseColumnSpecifications(
         currentAlignment = 'right'
         currentContent += 'r'
         break
+      case 'X': {
+        // tabularx 의 X 열: 남은 너비를 나눠 쓰는 문단 열
+        currentIsParagraphColumn = true
+        currentAlignment = 'paragraph'
+        const match = currentCustomCellDefinition.match(
+          />\{\s*\\(raggedleft|raggedright|centering)\s*\\arraybackslash\s*\}/
+        )
+        if (match) {
+          currentAlignment =
+            match[1] === 'raggedleft'
+              ? 'right'
+              : match[1] === 'raggedright'
+                ? 'left'
+                : 'center'
+        }
+        currentContent += 'X'
+        currentSize = { unit: 'custom', width: 'X' }
+        break
+      }
       case 'p':
       case 'm':
       case 'b': {
@@ -450,9 +520,11 @@ export function generateTable(
   node: SyntaxNode,
   state: EditorState
 ): ParsedTableData {
+  // tabularx/xltabular 은 {너비}{열 형식} — 마지막 인자가 열 형식이다 (paper-assistant)
   const specification = node
     .getChild('BeginEnv')
-    ?.getChild('TextArgument')
+    ?.getChildren('TextArgument')
+    .at(-1)
     ?.getChild('LongArg')
 
   if (!specification) {

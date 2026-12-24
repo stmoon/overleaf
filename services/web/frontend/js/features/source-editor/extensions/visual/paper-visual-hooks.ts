@@ -20,6 +20,8 @@ export type PaperVisualHooks = {
   equationMath?: (state: EditorState, envFrom: number, content: string) => string | null
   /** 다른 파일(main.tex 프리앰블 등)에 있는 사용자 정의 명령: MathJax 에 먼저 넘길 정의 글 */
   mathDefinitions?: () => string
+  /** 원고의 \newcolumntype 정의 (표 열 형식 Y, L{2cm} 등을 펼쳐 읽는다) */
+  columnTypes?: () => Record<string, { args: number; body: string }>
 }
 
 export const paperVisualHooks: PaperVisualHooks = {}
