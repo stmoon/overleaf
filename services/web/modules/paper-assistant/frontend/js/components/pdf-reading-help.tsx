@@ -37,6 +37,8 @@ export default function PdfReadingHelp() {
   const [host, setHost] = useState<HTMLElement | null>(null)
   const [lang, setLang] = useState<Lang>('en')
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  // 한글로 쓴 원고면 영문/한글 탭과 한글 PDF 자동 생성을 보이지 않는다
+  const [korean, setKorean] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [numbers, setNumbers] = useState<NumberStatus>({ phase: 'indexing' })
   const [numbersShown, setNumbersShown] = useState(paragraphNumbersShown())
@@ -64,8 +66,12 @@ export default function PdfReadingHelp() {
   }, [wrapper])
 
   useEffect(() => {
-    getJSON<{ enabled: boolean }>(`/project/${projectId}/paper/korean-pdf`)
-      .then(r => setEnabled(r.enabled))
+    getJSON<{ enabled: boolean; korean?: boolean }>(`/project/${projectId}/paper/korean-pdf`)
+      .then(r => {
+        setEnabled(r.enabled)
+        setKorean(Boolean(r.korean))
+        if (r.korean) setLang('en')
+      })
       .catch(() => setEnabled(false))
   }, [projectId])
 
@@ -158,6 +164,7 @@ export default function PdfReadingHelp() {
         maxWidth: 'calc(100% - 48px)',
       }}
     >
+      {!korean && (
       <div
         role="tablist"
         aria-label="PDF 언어"
@@ -172,6 +179,8 @@ export default function PdfReadingHelp() {
         {tab('en', '영문')}
         {tab('ko', '한글')}
       </div>
+      )}
+      {!korean && (
       <label
         title="켜면 컴파일할 때 reading.md 의 번역으로 한글 PDF 도 만듭니다 (컴파일 시간이 두 배쯤 걸립니다)"
         style={{
@@ -191,6 +200,7 @@ export default function PdfReadingHelp() {
         <input type="checkbox" checked={Boolean(enabled)} onChange={toggleAuto} disabled={enabled == null} />
         한글 PDF 자동 생성{compiling && enabled ? ' (컴파일 중…)' : ''}
       </label>
+      )}
       {numbersShown && <NumberChip s={numbers} />}
       {message && (
         <div
