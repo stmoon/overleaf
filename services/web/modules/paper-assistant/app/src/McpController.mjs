@@ -10,7 +10,7 @@ import Crypto from 'node:crypto'
 import Path from 'node:path'
 import logger from '@overleaf/logger'
 import Settings from '@overleaf/settings'
-import { db, ObjectId } from '../../../../app/src/infrastructure/mongodb.mjs'
+import { db, getCollectionInternal, ObjectId } from '../../../../app/src/infrastructure/mongodb.mjs'
 import SessionManager from '../../../../app/src/Features/Authentication/SessionManager.mjs'
 import AuthorizationManager from '../../../../app/src/Features/Authorization/AuthorizationManager.mjs'
 import CollaboratorsGetter from '../../../../app/src/Features/Collaborators/CollaboratorsGetter.mjs'
@@ -277,14 +277,15 @@ export const TOOLS = [
     name: 'add_file',
     description:
       '그림 같은 파일(png jpg gif pdf eps svg bmp tif webp)을 프로젝트에 넣는다 (같은 경로가 있으면 바꾼다, 폴더도 만든다). ' +
-      '내용은 data(base64) 또는 url(공개 http·https 주소) 가운데 하나로 준다. 최대 20MB (data 는 8MB 쯤). ' +
+      '내 컴퓨터의 파일은 data·url 없이 부르면 한 번 쓰는 올리기 주소와 curl 명령을 준다: 그 명령으로 파일을 올린다 (base64 로 옮겨 적지 말 것). ' +
+      '작은 파일은 data(base64), 공개된 그림은 url(http·https 주소)로 바로 넣을 수도 있다. 최대 20MB. ' +
       '넣은 뒤 원고에 \\includegraphics{경로} 를 넣어야 PDF 에 나온다. 글 문서는 write_file 을 쓴다.',
     inputSchema: {
       type: 'object',
       properties: {
         project_id: pid,
         path: { type: 'string', description: '넣을 경로 (예: figures/result.png). 확장자가 파일 종류와 맞아야 한다' },
-        data: { type: 'string', description: '파일 내용 base64 ("data:image/png;base64,..." 도 된다)' },
+        data: { type: 'string', description: '작은 파일 내용 base64 ("data:image/png;base64,..." 도 된다). 큰 파일은 비워 두고 올리기 주소를 받는다' },
         url: { type: 'string', description: '파일을 가져올 공개 주소 (data 대신)' },
       },
       required: ['project_id', 'path'],
@@ -330,6 +331,76 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
   },
 ]
+
+// ---- 파일(그림) 넣기 ----
+
+function binaryPath(path) {
+  const p = normPath(path)
+  const ext = Path.extname(p).toLowerCase()
+  if (!BINARY_TYPES.has(ext)) {
+    throw new ToolError(`넣을 수 있는 파일은 ${[...BINARY_TYPES].join(' ')} 입니다. 글 문서는 write_file 을 쓰세요`)
+  }
+  return p
+}
+
+/** 검사하고 프로젝트에 넣는다. 넣은 크기(KB) */
+async function saveBinary(userId, projectId, p, buf) {
+  if (!buf?.length) throw new ToolError('파일이 비어 있습니다')
+  if (buf.length > MAX_UPLOAD) throw new ToolError('파일이 너무 큽니다 (20MB 까지)')
+  const ext = Path.extname(p).toLowerCase()
+  if (!contentMatches(ext, buf)) throw new ToolError(`내용이 ${ext} 파일이 아닙니다 (확장자를 내용에 맞추세요)`)
+  if ((await readDoc(projectId, p)) != null) throw new ToolError(`${p.slice(1)} 는 글 문서입니다. 다른 경로를 쓰세요`)
+  await withTempFile(buf, fsPath => EditorController.promises.upsertFileWithPath(projectId, p, fsPath, null, SOURCE, userId))
+  notifyChanged(projectId, p)
+  return Math.round(buf.length / 1024)
+}
+
+// 한 번 쓰는 올리기 주소: 모델이 큰 파일을 base64 로 옮겨 적지 않고 curl 로 바로 올리게 한다
+const UPLOAD_TTL = 15 * 60 // 초
+const sha256 = v => Crypto.createHash('sha256').update(v).digest('hex')
+let uploadsIndexed = false
+async function uploads() {
+  const c = await getCollectionInternal('paperMcpUploads')
+  if (!uploadsIndexed) {
+    uploadsIndexed = true
+    await c.createIndex({ hash: 1 }, { unique: true }).catch(() => {})
+    await c.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch(() => {})
+  }
+  return c
+}
+
+async function newUploadLink(userId, projectId, path) {
+  const token = Crypto.randomBytes(24).toString('base64url')
+  await (await uploads()).insertOne({
+    hash: sha256(token),
+    userId: new ObjectId(String(userId)),
+    projectId: new ObjectId(String(projectId)),
+    path,
+    expiresAt: new Date(Date.now() + UPLOAD_TTL * 1000),
+  })
+  const base = (process.env.PAPER_MCP_PUBLIC_URL || publicBase()).replace(/\/$/, '')
+  return `${base}/paper/mcp/upload/${token}`
+}
+
+/** PUT·POST /paper/mcp/upload/:token (몸통 = 파일 그대로) */
+async function upload(req, res) {
+  const entry = await (await uploads()).findOneAndDelete({ hash: sha256(String(req.params.token || '')) })
+  const found = entry?.value !== undefined ? entry.value : entry // 드라이버 판에 따라 모양이 다르다
+  if (!found || found.expiresAt < new Date()) {
+    return res.status(404).json({ error: '올리기 주소가 없거나 끝났습니다. add_file 을 다시 불러 새 주소를 받으세요' })
+  }
+  if (!Buffer.isBuffer(req.body)) {
+    return res.status(400).json({ error: '파일을 몸통 그대로 보내세요: curl -T <파일> "<주소>"' })
+  }
+  try {
+    await ensureWrite(found.userId, found.projectId)
+    const kb = await saveBinary(found.userId, String(found.projectId), found.path, req.body)
+    res.json({ ok: true, path: found.path.slice(1), kb, next: `원고에 \\includegraphics{${found.path.slice(1)}} 를 넣으세요` })
+  } catch (err) {
+    if (err instanceof ToolError) return res.status(400).json({ error: err.message })
+    throw err
+  }
+}
 
 // ---- 문단 주소 (절 번호·P 번호) ----
 
@@ -612,12 +683,19 @@ const handlers = {
 
   async add_file(userId, { project_id: projectId, path, data, url }) {
     await ensureWrite(userId, projectId)
-    const p = normPath(path)
-    const ext = Path.extname(p).toLowerCase()
-    if (!BINARY_TYPES.has(ext)) {
-      throw new ToolError(`넣을 수 있는 파일은 ${[...BINARY_TYPES].join(' ')} 입니다. 글 문서는 write_file 을 쓰세요`)
+    const p = binaryPath(path)
+    if (data && url) throw new ToolError('data(base64) 와 url 가운데 하나만 주세요')
+    if (!data && !url) {
+      if ((await readDoc(projectId, p)) != null) throw new ToolError(`${p.slice(1)} 는 글 문서입니다. 다른 경로를 쓰세요`)
+      const link = await newUploadLink(userId, projectId, p)
+      return text({
+        upload_url: link,
+        expires_in_minutes: UPLOAD_TTL / 60,
+        how: `한 번만 쓸 수 있는 주소입니다. 터미널에서 다음 명령으로 파일을 올리면 ${p.slice(1)} 로 들어갑니다.`,
+        command: `curl -sS -T <내 파일 경로> "${link}"`,
+        then: `원고에 \\includegraphics{${p.slice(1)}} 를 넣고 compile 로 확인하세요. 터미널을 쓸 수 없으면 사용자에게 편집기 파일 목록에 끌어다 놓아 달라고 하세요.`,
+      })
     }
-    if (Boolean(data) === Boolean(url)) throw new ToolError('data(base64) 와 url 가운데 하나만 주세요')
     let buf
     if (data) {
       buf = decodeBase64(data)
@@ -629,15 +707,7 @@ const handlers = {
         throw new ToolError(err.message)
       }
     }
-    if (!buf.length) throw new ToolError('파일이 비어 있습니다')
-    if (buf.length > MAX_UPLOAD) throw new ToolError('파일이 너무 큽니다 (20MB 까지)')
-    if (!contentMatches(ext, buf)) throw new ToolError(`내용이 ${ext} 파일이 아닙니다 (확장자를 내용에 맞추세요)`)
-    if (await readDoc(projectId, p) != null) throw new ToolError(`${p.slice(1)} 는 글 문서입니다. 다른 경로를 쓰세요`)
-    await withTempFile(buf, fsPath =>
-      EditorController.promises.upsertFileWithPath(projectId, p, fsPath, null, SOURCE, userId)
-    )
-    notifyChanged(projectId, p)
-    const kb = Math.round(buf.length / 1024)
+    const kb = await saveBinary(userId, projectId, p, buf)
     return text(`${p.slice(1)} 를 넣었습니다 (${kb}KB). 원고에 \\includegraphics{${p.slice(1)}} 로 넣으세요.`)
   },
 
@@ -829,4 +899,5 @@ export default {
   newToken,
   revokeTokens,
   manuscript: (req, res, next) => manuscript(req, res).catch(next),
+  upload: (req, res, next) => upload(req, res).catch(next),
 }

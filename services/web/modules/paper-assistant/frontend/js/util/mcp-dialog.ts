@@ -87,7 +87,7 @@ export async function openMcpDialog() {
     box.append(wrap)
   }
 
-  p('Claude 가 이 Overleaf 의 논문을 직접 읽고(장절·문단 번호 P), 문단을 고치고, 컴파일하게 합니다.')
+  p('Claude 가 이 Overleaf 의 논문을 직접 읽고(장절·문단 번호 P), 문단을 고치고, 그림을 넣고, 컴파일하게 합니다.')
   if (info.publicMcpUrl) {
     row(
       'MCP 주소 (claude.ai · Claude Desktop · ChatGPT 커넥터)',

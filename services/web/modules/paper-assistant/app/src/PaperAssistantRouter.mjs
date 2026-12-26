@@ -1,4 +1,5 @@
 import logger from '@overleaf/logger'
+import express from 'express'
 import AuthenticationController from '../../../../app/src/Features/Authentication/AuthenticationController.mjs'
 import AuthorizationMiddleware from '../../../../app/src/Features/Authorization/AuthorizationMiddleware.mjs'
 import RateLimiterMiddleware from '../../../../app/src/Features/Security/RateLimiterMiddleware.mjs'
@@ -40,6 +41,10 @@ export default {
     const limit = RateLimiterMiddleware.rateLimit(rateLimiters.mcp)
     publicApiRouter.post('/mcp', limit, McpController.mcp)
     publicApiRouter.get('/mcp', McpController.mcpGet)
+    // add_file 이 준 한 번 쓰는 주소로 파일 올리기 (curl -T 파일 주소). 주소 자체가 권한이다
+    const raw = express.raw({ type: () => true, limit: '20mb' })
+    publicApiRouter.put('/paper/mcp/upload/:token', limit, raw, McpController.upload)
+    publicApiRouter.post('/paper/mcp/upload/:token', limit, raw, McpController.upload)
     // claude.ai·ChatGPT 커넥터용 OAuth 2.1 (McpOAuth.mjs). 동의 화면(/oauth/consent)은 webRouter(로그인·CSRF)
     const oauthLimit = RateLimiterMiddleware.rateLimit(rateLimiters.oauth)
     publicApiRouter.get('/.well-known/oauth-protected-resource', McpOAuth.protectedResource)
