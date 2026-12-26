@@ -1,7 +1,7 @@
 // Visual 편집기에서 \input·\include 한 장절 파일을 그 자리에 PDF 처럼 그린다 (읽기 전용).
 //  - 제목(\section …)·문단(논문 번호 P 와 함께)·수식·목록·그림/표 캡션을 그리고, 설정 줄·주석은 뺀다
-//  - 누르면 그 자리에서 LaTeX 원문 편집 칸이 열리고, 저장하면 연결된 파일의 그 부분이 바뀐다
-//    (Ctrl/⌘+누르기는 예전처럼 그 파일의 그 줄을 편집기에 연다)
+//  - 문단을 누르면 보이는 그대로 고친다 (명령·수식은 한 덩어리). 저장하면 연결된 파일의 그 부분이 바뀐다
+//    제목·목록 등과 Shift+누르기는 LaTeX 원문 편집 칸, Ctrl/⌘+누르기는 그 파일의 그 줄을 편집기에 연다
 //  - 안의 \input 도 따라 그린다 (깊이 5까지)
 import { loadMathJax } from '@/features/mathjax/load-mathjax'
 import { ensureMathMacros } from './math-macros'
@@ -12,6 +12,7 @@ import { figureSyncLines } from './figure-crop'
 import { locateFigure, renderFigure } from './pdf-figure'
 import { manuscriptText, numberInFile, openFileAt, patchManuscriptDoc, refreshNumbering, resolveInputPath } from './paper-numbering'
 import { postJSON } from '@/infrastructure/fetch-json'
+import { Edited, shownText, serialize, tokenize } from './include-visual-edit'
 import getMeta from '@/utils/meta'
 
 export type IncludeOptions = {
@@ -48,7 +49,7 @@ export function renderInclude(name: string, fromPath: string | null, opts: Inclu
   }
   const tag = document.createElement('div')
   tag.className = 'paper-include-tag'
-  tag.textContent = `${path.slice(1)} · 누르면 여기서 바로 고치기 (Ctrl/⌘+누르기: 파일 열기)`
+  tag.textContent = `${path.slice(1)} · 누르면 여기서 바로 고치기 (Shift+누르기: LaTeX 원문, Ctrl/⌘+누르기: 파일 열기)`
   box.append(tag)
   if (depth > 5) return box
   renderBody(box, text, path, opts, depth)
@@ -62,7 +63,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
     const i = paras.findIndex(p => p.from >= from && p.from < to)
     return i < 0 ? null : numberInFile(path, i)
   }
-  const clickable = (el: HTMLElement, pos: number, end: number) => {
+  const clickable = (el: HTMLElement, pos: number, end: number, visual = false) => {
     el.dataset.line = String(lineOf(text, pos))
     el.addEventListener('mousedown', e => {
       if (el.dataset.editing) return // 편집 칸 안에서는 커서를 둘 수 있게
@@ -74,6 +75,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
       e.preventDefault()
       e.stopPropagation()
       if (e.ctrlKey || e.metaKey) openFileAt(path, Number(el.dataset.line))
+      else if (visual && !e.shiftKey) editVisual(el, path, text, pos, end, opts)
       else editInPlace(el, path, text, pos, end)
     })
   }
@@ -99,7 +101,7 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
     const body = document.createElement('span')
     body.innerHTML = latexToHtml(src, opts.ctx)
     p.append(body)
-    clickable(p, start, end)
+    clickable(p, start, end, true)
     box.append(p)
     if (/\$|\\\(|\\\[/.test(src)) math.push(p)
   }
@@ -193,6 +195,129 @@ function renderBody(box: HTMLElement, text: string, path: string, opts: IncludeO
   }
 }
 
+/** 저장: 서버가 원문이 그대로인지 확인하고 바꾼다. 성공하면 바뀐 파일로 다시 그린다 */
+async function saveEdit(path: string, from: number, original: string, next: string) {
+  const r = await postJSON<{ ok: boolean; text: string }>(`/project/${getMeta('ol-project_id')}/paper/include-edit`, {
+    body: { path, from, original, text: next },
+  })
+  patchManuscriptDoc(path, r.text)
+  refreshNumbering()
+}
+
+/** 문단을 보이는 그대로 고친다. Enter·칸 밖 누르기 = 저장, Esc = 취소 */
+function editVisual(el: HTMLElement, path: string, text: string, from: number, to: number, opts: IncludeOptions) {
+  const original = text.slice(from, to).replace(/\s+$/, '')
+  if (!original.trim()) return
+  const tokens = tokenize(original)
+  const body = el.querySelector<HTMLElement>(':scope > span:not(.paper-pnum)')
+  if (!body) return editInPlace(el, path, text, from, to)
+  el.dataset.editing = '1'
+  el.classList.add('paper-include-editing', 'paper-include-visual-editing')
+  const shown = Array.from(body.childNodes)
+  const math: HTMLElement[] = []
+  const nodes = tokens.map((t, i) => {
+    if (t.kind === 'text') return document.createTextNode(shownText(t.src))
+    const span = document.createElement('span')
+    span.contentEditable = 'false'
+    span.className = 'paper-include-atom'
+    span.dataset.i = String(i)
+    span.innerHTML = t.src.startsWith('%') ? '' : latexToHtml(t.src, opts.ctx)
+    span.title = t.src.length > 200 ? `${t.src.slice(0, 200)}…` : t.src
+    if (/\$|\\\(|\\\[|\\begin\{(equation|align|gather)/.test(t.src)) math.push(span)
+    return span
+  })
+  body.replaceChildren(...nodes)
+  body.contentEditable = 'true'
+  body.spellcheck = false
+  const hint = document.createElement('div')
+  hint.className = 'paper-include-edit-hint'
+  hint.textContent = `${path.slice(1)} · Enter 또는 칸 밖을 누르면 저장 · Esc 취소 · 회색 덩어리(명령·수식)는 지울 수만 있다`
+  el.append(hint)
+  if (math.length) {
+    loadMathJax()
+      .then(async MathJax => {
+        await ensureMathMacros(MathJax)
+        await MathJax.typesetPromise(math)
+        MathJax.typesetClear(math)
+      })
+      .catch(() => {})
+  }
+
+  let busy = false
+  let done = false
+  const close = () => {
+    done = true
+    delete el.dataset.editing
+    el.classList.remove('paper-include-editing', 'paper-include-visual-editing')
+    body.contentEditable = 'inherit'
+    body.removeAttribute('contenteditable')
+    body.replaceChildren(...shown)
+    hint.remove()
+  }
+  const collect = (): Edited => {
+    const out: Edited = []
+    const walk = (n: Node) => {
+      if (n.nodeType === Node.TEXT_NODE) out.push({ kind: 'text', value: n.textContent || '' })
+      else if (n instanceof HTMLElement) {
+        if (n.dataset.i != null) out.push({ kind: 'atom', index: Number(n.dataset.i) })
+        else if (n.tagName === 'BR') out.push({ kind: 'text', value: ' ' })
+        else n.childNodes.forEach(walk)
+      }
+    }
+    body.childNodes.forEach(walk)
+    return out
+  }
+  const save = async () => {
+    if (busy || done) return
+    const next = serialize(tokens, collect())
+    if (next === original) return close()
+    busy = true
+    hint.textContent = '저장하는 중…'
+    try {
+      done = true
+      await saveEdit(path, from, original, next)
+    } catch (err: any) {
+      done = false
+      busy = false
+      hint.classList.add('paper-include-edit-error')
+      hint.textContent = `저장하지 못했습니다: ${err?.data?.error || err?.message || err} — Esc 로 취소`
+    }
+  }
+  body.addEventListener('keydown', e => {
+    e.stopPropagation()
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      close()
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault() // 문단 안 줄바꿈 대신 저장
+      save()
+    } else if ((e.ctrlKey || e.metaKey) && /^[biu]$/i.test(e.key)) {
+      e.preventDefault() // 브라우저 굵게·기울임은 LaTeX 로 옮길 수 없다
+    }
+  })
+  body.addEventListener('paste', e => {
+    e.preventDefault()
+    e.stopPropagation()
+    const plain = e.clipboardData?.getData('text/plain') ?? ''
+    document.execCommand('insertText', false, plain.replace(/\s*\n\s*/g, ' '))
+  })
+  for (const type of ['mousedown', 'click', 'keyup', 'keypress', 'cut', 'copy', 'input', 'beforeinput']) {
+    body.addEventListener(type, e => e.stopPropagation())
+  }
+  body.addEventListener('blur', () => {
+    if (!done && !busy && !hint.classList.contains('paper-include-edit-error')) save()
+  })
+  requestAnimationFrame(() => {
+    body.focus()
+    // 누른 자리 근처가 아니라 끝에 커서를 둔다 (덩어리 안에 커서가 들어가지 않게)
+    const sel = window.getSelection()
+    if (sel) {
+      sel.selectAllChildren(body)
+      sel.collapseToEnd()
+    }
+  })
+}
+
 /** 그린 블록을 LaTeX 원문 편집 칸으로 바꾼다. Ctrl+Enter·칸 밖 누르기 = 저장, Esc = 취소 */
 function editInPlace(el: HTMLElement, path: string, text: string, from: number, to: number) {
   const original = text.slice(from, to).replace(/\s+$/, '')
@@ -227,13 +352,8 @@ function editInPlace(el: HTMLElement, path: string, text: string, from: number, 
     busy = true
     hint.textContent = '저장하는 중…'
     try {
-      const r = await postJSON<{ ok: boolean; text: string }>(`/project/${getMeta('ol-project_id')}/paper/include-edit`, {
-        body: { path, from, original, text: next },
-      })
+      await saveEdit(path, from, original, next)
       done = true
-      // 바뀐 파일 글을 곧바로 넣어 다시 그린다 (이 요소도 새로 그려진다), 이어서 서버 글로 맞춘다
-      patchManuscriptDoc(path, r.text)
-      refreshNumbering()
     } catch (err: any) {
       busy = false
       hint.classList.add('paper-include-edit-error')
@@ -376,6 +496,13 @@ export const INCLUDE_THEME = {
     textIndent: 0,
     outline: 'none',
   },
+  '.paper-include-visual-editing > span[contenteditable]': {
+    outline: '1px solid #7c3aed',
+    outlineOffset: '3px',
+    borderRadius: '2px',
+    cursor: 'text',
+  },
+  '.paper-include-atom': { background: 'rgba(124, 58, 237, .08)', borderRadius: '3px', padding: '0 1px' },
   '.paper-include-edit-hint': { fontSize: '11px', color: '#7c3aed', margin: '2px 0 6px', fontFamily: 'system-ui, sans-serif' },
   '.paper-include-edit-hint.paper-include-edit-error': { color: '#dc2626' },
   '.paper-include-missing': { color: '#9ca3af', fontStyle: 'italic' },
