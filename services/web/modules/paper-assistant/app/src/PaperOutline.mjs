@@ -6,7 +6,8 @@
 
 // ---- 문장·문단 (prep-text.ts 와 같은 규칙) ----
 
-const WORD_RE = /[A-Za-z]{2,}/g
+// 영어 단어(2자 이상)와 한글 어절: 한글 원고도 문단·문장을 같은 규칙으로 맞춘다
+const WORD_RE = /[A-Za-z]{2,}|[\uAC00-\uD7A3]+/g
 
 const ABBREVIATIONS = new Set([
   'e.g', 'i.e', 'al', 'etc', 'vs', 'fig', 'figs', 'eq', 'eqs', 'sec', 'secs', 'cf', 'approx', 'resp', 'ref',

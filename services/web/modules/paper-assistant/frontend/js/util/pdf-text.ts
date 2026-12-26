@@ -14,7 +14,8 @@ export type PdfDoc = {
   getPage(n: number): Promise<PdfPage>
 }
 
-export type PdfSentence = { from: number; to: number; key: string }
+// ko: 한글 문장. 번역·문장 누르기에는 쓰지 않고 문단 번호 맞추기에만 쓴다
+export type PdfSentence = { from: number; to: number; key: string; ko?: boolean }
 
 export type PdfIndex = {
   text: string
@@ -37,13 +38,18 @@ export function sentenceKey(s: string) {
     .trim()
 }
 
-/** 번역할 만한 문장인가: 영어 단어가 충분하고 한글 문장이 아니다 */
+/** 문장으로 쓸 만한가: 글자가 충분하다 (수식·표·숫자 위주는 뺀다) */
 function isReadable(key: string) {
   if (key.length < 10 || key.length > 1000) return false
   const letters = (key.match(/\p{L}/gu) || []).length
   if (letters < key.length * 0.5) return false // 수식·표·숫자 위주
-  if ((key.match(HANGUL) || []).length >= letters * 0.3) return false
   return wordsOf(key).length >= 3
+}
+
+/** 한글 문장: 번역할 것이 아니다 */
+function isKorean(key: string) {
+  const letters = (key.match(/\p{L}/gu) || []).length
+  return (key.match(HANGUL) || []).length >= letters * 0.3
 }
 
 export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
@@ -99,10 +105,13 @@ export async function buildPdfIndex(doc: PdfDoc): Promise<PdfIndex> {
   const end = refs.length ? refs[refs.length - 1].index! : text.length
 
   const sentences: PdfSentence[] = []
-  for (const s of splitSentences(text)) {
+  // PDF 글의 $ 는 수식 표시가 아니라 글자다($USER 등): 수식으로 보고 문장 나누기를 멈추면 안 된다
+  for (const s of splitSentences(text, { dollarMath: false })) {
     for (const piece of cutAt(text, s.from, s.to, breaks)) {
       const key = sentenceKey(text.slice(piece.from, piece.to))
-      if (piece.from < end && isReadable(key)) sentences.push({ ...piece, key })
+      if (piece.from < end && isReadable(key)) {
+        sentences.push(isKorean(key) ? { ...piece, key, ko: true } : { ...piece, key })
+      }
     }
   }
   const words = [...new Set(wordsOf(sentenceKey(text.slice(0, end))))]
@@ -144,7 +153,7 @@ export function sentenceAt(index: PdfIndex, offset: number): PdfSentence | null 
     const s = index.sentences[mid]
     if (offset < s.from) hi = mid - 1
     else if (offset >= s.to) lo = mid + 1
-    else return s
+    else return s.ko ? null : s
   }
   return null
 }

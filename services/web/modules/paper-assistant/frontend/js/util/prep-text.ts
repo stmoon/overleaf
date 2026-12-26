@@ -4,7 +4,8 @@
 //  - 문장 = 문단 안에서 . ? ! 뒤 (약어·수식 안은 나누지 않음), 공백은 한 칸으로 모은 글이 키
 
 export const LETTER = /[A-Za-z]/ // PaperReviewer web/js/hover.js 와 같은 단어 규칙
-const WORD_RE = /[A-Za-z]{2,}/g
+// 영어 단어(2자 이상)와 한글 어절: 한글 원고도 문단·문장을 같은 규칙으로 맞춘다
+const WORD_RE = /[A-Za-z]{2,}|[\uAC00-\uD7A3]+/g
 
 const ABBREVIATIONS = new Set([
   'e.g',
@@ -41,7 +42,8 @@ export function normalizeSentence(s: string) {
 export type Span = { from: number; to: number; text: string }
 
 /** 문단 글을 문장으로 나눈다. from/to 는 문단 글 안의 위치 */
-export function splitSentences(text: string): Span[] {
+export function splitSentences(text: string, opts: { dollarMath?: boolean } = {}): Span[] {
+  const dollarMath = opts.dollarMath !== false
   const out: Span[] = []
   let start = 0
   const re = /[.?!]+["')\]]*(?=\s|$)/g
@@ -50,7 +52,7 @@ export function splitSentences(text: string): Span[] {
     const end = m.index + m[0].length
     // 수식 안($ 개수가 홀수)이면 나누지 않는다
     const dollars = (text.slice(start, m.index).match(/(?<!\\)\$/g) || []).length
-    if (dollars % 2 === 1) continue
+    if (dollarMath && dollars % 2 === 1) continue
     // 약어 뒤(e.g. / et al. / Fig.)는 나누지 않는다
     const before = text.slice(start, m.index).match(/([A-Za-z.]+)$/)
     if (m[0].startsWith('.') && before) {

@@ -1253,14 +1253,20 @@ const columnCache = new WeakMap<
 
 /** 문단 첫 단어 세 개를 PDF 글에서 찾는 정규식 (사이의 수식·기호·줄끝 하이픈은 건너뛴다) */
 function firstWordsRe(key: string) {
-  const words = wordsOf(key).filter(w => /^[a-z]/i.test(w)).slice(0, 3)
+  const words = wordsOf(key).filter(w => /^[a-z가-힣]/i.test(w)).slice(0, 3)
   if (words.length < 2) return null
+  // 영어는 줄끝 하이픈을, 한글은 어절 가운데 줄바꿈을 건너뛴다.
+  // \b 는 한글을 글자로 보지 않으므로 한글 어절의 경계는 앞뒤가 한글이 아닌 것으로 본다
+  const hangul = (w: string) => /^[가-힣]/.test(w)
   const esc = (w: string) =>
     w
       .split('')
       .map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('(?:-\\s*\\n\\s*)?')
-  return new RegExp(`\\b${words.map(esc).join('\\b[\\s\\S]{1,40}?\\b')}\\b`, 'gi')
+      .join(hangul(w) ? '\\s?' : '(?:-\\s*\\n\\s*)?')
+  const open = (w: string) => (hangul(w) ? '(?<![가-힣])' : '\\b')
+  const close = (w: string) => (hangul(w) ? '' : '\\b')
+  const body = words.map((w, i) => (i ? '[\\s\\S]{1,40}?' + open(w) : '') + esc(w) + close(w)).join('')
+  return new RegExp(open(words[0]) + body, 'gi')
 }
 
 const pdfPairCache = new WeakMap<PdfSentence[], Set<string>[]>()

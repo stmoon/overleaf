@@ -123,3 +123,16 @@ Details are given in the second paragraph of this file.
     expect(normalizeSectionRef(' A ')).toBe('A')
   })
 })
+
+describe('한글 원고 문단', () => {
+  it('영어 단어가 적은 한글 문단도 문단으로 센다', async () => {
+    const { paragraphsOf, wordsOf } = await import('../../../app/src/PaperOutline.mjs')
+    const doc = [
+      'PX4 폴더는 작업 폴더(세션 안의 \\path{/work}) 안에 둔다. 세션 터미널에서 빌드한다.',
+      '',
+      '무엇을 실행할지는 \\path{project.toml}에 적는다.',
+    ].join('\n')
+    expect(paragraphsOf(doc)).toHaveLength(2)
+    expect(wordsOf('무엇을 실행할지는 적는다')).toEqual(['무엇을', '실행할지는', '적는다'])
+  })
+})
