@@ -1,0 +1,208 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage{kotex}
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{fancyvrb}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{fancyhdr}
+\usepackage{etoc}
+\usepackage{xparse}
+\setlist{itemsep=0.25em,parsep=0pt,topsep=0.25em}
+\usepackage[obeyspaces,spaces]{url}
+\usepackage[hidelinks]{hyperref}
+\DeclareUnicodeCharacter{2192}{\textrightarrow}
+\DeclareUnicodeCharacter{00B7}{\textperiodcentered}
+
+\titleformat{\chapter}[display]{\normalfont\huge\bfseries}{제\,\thechapter\,장}{12pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{20pt}{24pt}
+
+% --- SUVLab 보고서 서식 ---
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{headingcolor}{HTML}{002060}
+\definecolor{titlecolor}{HTML}{800000}
+\definecolor{chapterboxcolor}{RGB}{120,120,120}
+\titleformat{\section}{\normalfont\Large\bfseries\color{headingcolor}}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{headingcolor}}{\thesubsection}{1em}{}
+
+% 머리말·꼬리말
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small \reporttitle\ \reportsubtitle}
+\fancyfoot[L]{\small SUVLab}
+\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}\renewcommand{\footrulewidth}{0pt}}
+
+% 장 표지: 회색 상자(제 n 장), 장 제목, 선, 그 장의 절 목록
+\newcounter{localsec}
+\makeatletter
+\def\appchapapp{\appendixname}
+\newcommand{\chapterboxlabel}{\ifx\@chapapp\appchapapp 부록\,\thechapter\else 제\,\thechapter\,장\fi}
+\makeatother
+\AtBeginDocument{%
+\let\origchapter\chapter
+\RenewDocumentCommand\chapter{s o m}{%
+  \IfBooleanTF{#1}{\origchapter*{#3}}{%
+    \clearpage
+    \thispagestyle{empty}%
+    \refstepcounter{chapter}%
+    \vspace*{2.5cm}%
+    \begin{center}%
+      \colorbox{chapterboxcolor}{\parbox[c][4.2cm][c]{5.8cm}{\centering\color{white}\fontsize{32}{40}\selectfont\bfseries \chapterboxlabel}}\\[1.5cm]%
+      {\fontsize{26}{34}\selectfont\bfseries #3}%
+    \end{center}%
+    \par\vspace{0.4cm}\noindent\rule{\linewidth}{2pt}\par\vspace{0.8cm}%
+    \phantomsection
+    \addcontentsline{toc}{chapter}{\protect\numberline{\thechapter}\IfValueTF{#2}{#2}{#3}}%
+    \begingroup
+    \begin{center}\begin{minipage}{0.85\linewidth}\normalfont
+    \etocsetstyle{chapter}{}{}{}{}%
+    \etocsetstyle{section}{\setcounter{localsec}{0}}{}%
+      {\stepcounter{localsec}\normalsize 제\,\arabic{localsec}\,절\enspace\etocname\\[12pt]}{}%
+    \etocsettocstyle{}{}%
+    \etocsetnexttocdepth{section}%
+    \localtableofcontents
+    \end{minipage}\end{center}%
+    \endgroup
+    \clearpage
+  }}%
+}
+\AtBeginDocument{\renewcommand{\contentsname}{차례}\renewcommand{\figurename}{그림}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.3}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\emergencystretch=3em
+\DefineVerbatimEnvironment{cmd}{Verbatim}{frame=single,fontsize=\small,xleftmargin=1mm,xrightmargin=1mm,samepage=true}
+% 작성용 메모: 배포 PDF에는 나오지 않는다. 보려면 아래 줄을 \showtodotrue 로 바꾼다.
+\newif\ifshowtodo
+\showtodofalse
+\newcommand{\todo}[1]{\ifshowtodo \par\medskip\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\textbf{TODO (확인 필요)}\enspace #1}}\par\medskip\fi}
+\newcommand{\room}[1]{\par\begingroup\dimen0=#1\advance\dimen0 by \pagetotal\ifdim\dimen0>\pagegoal\ifdim\pagetotal>0pt\newpage\fi\fi\endgroup}
+\newcommand{\btn}[1]{\textbf{[#1]}}
+\newcommand{\warn}[1]{\par\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\textbf{주의}\enspace #1}}\par}
+
+% ===== 보고서 정보: 여기만 바꾸면 표지·머리말이 바뀐다 =====
+\newcommand{\reporttitle}{보고서 제목}
+\newcommand{\reportsubtitle}{부제목}
+\newcommand{\reportversion}{버전 0.1 (초안)}
+\newcommand{\reportorg}{충북대학교 SUV Lab}
+\newcommand{\reportfooter}{SUVLab}
+\fancyfoot[L]{\small \reportfooter}
+
+\title{\reporttitle\\[1ex]\reportsubtitle}
+\author{\reportversion\\[2ex]\reportorg}
+\date{\today}
+
+\begin{document}
+\pagenumbering{Alph}
+% 표지 (배경: bgimg.png, 로고: cbnu_logo.png — 파일이 있을 때만 나온다)
+\begin{titlepage}
+\newgeometry{top=2cm,right=1.5cm,bottom=3cm,left=1.5cm}
+\IfFileExists{bgimg.png}{\begin{tikzpicture}[remember picture,overlay]\node[inner sep=0pt] at (current page.center) {\includegraphics[width=\paperwidth,height=\paperheight]{bgimg.png}};\end{tikzpicture}}{}
+\color{titlecolor}
+\vspace*{1.5cm}
+\hfill\begin{minipage}[t]{0.55\textwidth}
+\raggedleft
+\rule{\linewidth}{2pt}\par\vskip 0.5em
+{\fontsize{30}{40}\selectfont\bfseries \reporttitle\\\reportsubtitle\par}
+\vskip 0.5em
+\rule{\linewidth}{2pt}\par
+\vskip 1em
+{\large \reportversion\par}
+\vskip 2em
+\IfFileExists{cbnu_logo.png}{\includegraphics[width=50mm]{cbnu_logo.png}\par}{}
+\end{minipage}
+\begin{tikzpicture}[remember picture,overlay]\node[anchor=south,yshift=2cm,text=titlecolor] at (current page.south) {\LARGE \reportorg};\end{tikzpicture}
+\end{titlepage}
+\restoregeometry
+\pagenumbering{roman}
+\pagestyle{empty}
+\tableofcontents
+\clearpage
+\pagestyle{fancy}
+\pagenumbering{arabic}
+
+%======================================================================
+\chapter{개요}
+\label{s:intro}
+
+이 장에서는 보고서의 배경과 목적을 적는다. 문단은 빈 줄로 나눈다. 다른 장절은 \ref{s:use}장처럼, 그림은 그림~\ref{fig:example}처럼 가리킨다.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\linewidth]{figures/example.png}
+\caption{그림 설명}\label{fig:example}
+\end{figure}
+
+\section{목적}
+\label{s:purpose}
+이 보고서가 다루는 내용을 적는다.
+\begin{itemize}
+\item \textbf{첫째 항목}: 설명을 적는다.
+\item \textbf{둘째 항목}: 설명을 적는다.
+\end{itemize}
+
+\section{구성}
+장마다 다루는 내용은 다음과 같다.
+
+\begin{tabularx}{\linewidth}{YL{4.6cm}L{2.4cm}}
+\hline
+\textbf{내용} & \textbf{하는 곳} & \textbf{참조}\\
+\hline
+개요 & 1장 & \ref{s:intro}장\\
+사용 방법 & 2장 & \ref{s:use}장\\
+\hline
+\end{tabularx}
+
+\todo{작성용 메모는 이렇게 남긴다. 배포 PDF에는 나오지 않는다(위 \texttt{\textbackslash showtodofalse}).}
+
+%======================================================================
+\chapter{사용 방법}
+\label{s:use}
+
+이 장에서는 사용 방법을 차례로 설명한다.
+
+\section{준비}
+화면의 버튼은 \btn{로그인}처럼 적는다. 터미널 명령은 다음과 같이 상자에 넣는다.
+\begin{cmd}
+cd ~/work
+./run.sh
+\end{cmd}
+
+\warn{주의할 점은 이렇게 상자로 강조한다.}
+
+\section{실행}
+\begin{enumerate}
+\item 첫째 단계를 적는다.
+\item 둘째 단계를 적는다.
+\end{enumerate}
+
+\subsection{세부 항목}
+필요하면 소절로 나눈다.
+
+%======================================================================
+\appendix
+\titleformat{\chapter}[display]{\normalfont\huge\bfseries}{부록 \thechapter}{12pt}{\Huge}
+
+\chapter{용어집}
+\begin{tabularx}{\linewidth}{L{3.5cm}Y}
+\hline
+\textbf{용어} & \textbf{뜻}\\
+\hline
+용어 & 뜻을 적는다.\\
+\hline
+\end{tabularx}
+
+\end{document}

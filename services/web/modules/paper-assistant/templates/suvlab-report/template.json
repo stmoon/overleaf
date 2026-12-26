@@ -1,0 +1,8 @@
+{
+  "id": "suvlab-report",
+  "title": "SUVLab 보고서·매뉴얼",
+  "description": "Web RealGazebo 사용자 매뉴얼의 양식: 배경 그림 표지, 회색 상자 장 표지(제 n 장·절 목록), 머리말·꼬리말, 명령 상자(cmd)·버튼(\\btn)·주의(\\warn)·작성 메모(\\todo)",
+  "root": "main.tex",
+  "compiler": "pdflatex",
+  "defaultName": "새 SUVLab 보고서"
+}
