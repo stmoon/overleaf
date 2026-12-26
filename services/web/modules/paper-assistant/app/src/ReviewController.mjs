@@ -7,6 +7,7 @@ import logger from '@overleaf/logger'
 import { expressify } from '@overleaf/promise-utils'
 import ChatApiHandler from '../../../../app/src/Features/Chat/ChatApiHandler.mjs'
 import DocumentUpdaterHandler from '../../../../app/src/Features/DocumentUpdater/DocumentUpdaterHandler.mjs'
+import DocstoreManager from '../../../../app/src/Features/Docstore/DocstoreManager.mjs'
 import EditorRealTimeController from '../../../../app/src/Features/Editor/EditorRealTimeController.mjs'
 import SessionManager from '../../../../app/src/Features/Authentication/SessionManager.mjs'
 import UserInfoManager from '../../../../app/src/Features/User/UserInfoManager.mjs'
@@ -118,8 +119,17 @@ async function deleteThread(req, res) {
   res.sendStatus(204)
 }
 
+// 프로젝트 전체 문서의 코멘트·변경 범위 ("해결된 코멘트" 목록이 쓴다).
+// 문서 갱신 서버(redis)에는 지금 열려 있는 문서만 있어서, 거기서 읽으면 닫힌 파일의 코멘트가 빠져
+// 해결된 코멘트가 하나도 안 보였다. 먼저 저장(flush)하고 docstore 에서 모든 문서의 범위를 읽는다
+export function toRangesList(docs) {
+  return (docs || []).map(d => ({ id: String(d._id ?? d.id), ranges: d.ranges || {} }))
+}
+
 async function getRanges(req, res) {
-  res.json(await DocumentUpdaterHandler.promises.getProjectRanges(req.params.Project_id))
+  const projectId = req.params.Project_id
+  await DocumentUpdaterHandler.promises.flushProjectToMongo(projectId)
+  res.json(toRangesList(await DocstoreManager.promises.getAllRanges(projectId)))
 }
 
 /** 변경 추적으로 글을 바꾼 사람들 (리뷰 패널에 이름을 보여 준다) */
