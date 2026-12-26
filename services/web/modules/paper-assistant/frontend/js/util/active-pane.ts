@@ -12,7 +12,10 @@ let marked: Element | null = null
 
 export const activePane = () => active
 
-// 테두리는 body 에 띄운 상자로 그린다 (편집기·PDF 안쪽 스크롤·겹침에 가리지 않게)
+// 테두리는 편집 영역(.ide-redesign-body)에 띄운 상자로 그린다 (편집기·PDF 안쪽 스크롤·겹침에 가리지 않게).
+// body 에 두면 위쪽 메뉴(File·View 등)·대화 상자보다 위에 그려진다: 편집 영역은 z-index 0 인 쌓임 단위라
+// 그 안에 두면 메뉴·대화 상자가 늘 테두리를 덮는다. z-index 900 은 편집 영역 안의 드롭다운(1000)보다 아래다
+const HOST = '.ide-redesign-body, .ide-react-main'
 let box: HTMLDivElement | null = null
 let ro: ResizeObserver | null = null
 
@@ -32,6 +35,8 @@ function place() {
     if (pr.left <= left + 4 && pr.right < right) left = Math.max(left, pr.right)
     else if (pr.right >= right - 4 && pr.left > left) right = Math.min(right, pr.left)
   }
+  const host = marked?.closest(HOST) ?? document.querySelector(HOST) ?? document.body
+  if (box.parentElement !== host) host.append(box)
   Object.assign(box.style, {
     display: 'block',
     left: `${left}px`,
@@ -99,7 +104,7 @@ export function useActivePane() {
     Object.assign(box.style, {
       position: 'fixed',
       pointerEvents: 'none',
-      zIndex: '1000',
+      zIndex: '900',
       border: '2px solid #22c55e',
       borderRadius: '3px',
       boxSizing: 'border-box',
