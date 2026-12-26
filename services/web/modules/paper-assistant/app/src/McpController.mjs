@@ -22,6 +22,7 @@ import EditorRealTimeController from '../../../../app/src/Features/Editor/Editor
 import CompileManager from '../../../../app/src/Features/Compile/CompileManager.mjs'
 import HistoryManager from '../../../../app/src/Features/History/HistoryManager.mjs'
 import { buildOutline, normalizeSectionRef, paragraphsInSection } from './PaperOutline.mjs'
+import { BINARY_TYPES, contentMatches, decodeBase64, fetchPublic, MAX_UPLOAD, withTempFile } from './McpFiles.mjs'
 import { connectedApps, oauthUserForToken, publicBase, revokeUserGrants } from './McpOAuth.mjs'
 
 const SOURCE = 'paper-mcp'
@@ -270,6 +271,23 @@ export const TOOLS = [
       type: 'object',
       properties: { project_id: pid, path: fpath, content: { type: 'string', description: '파일 전체 내용' } },
       required: ['project_id', 'path', 'content'],
+    },
+  },
+  {
+    name: 'add_file',
+    description:
+      '그림 같은 파일(png jpg gif pdf eps svg bmp tif webp)을 프로젝트에 넣는다 (같은 경로가 있으면 바꾼다, 폴더도 만든다). ' +
+      '내용은 data(base64) 또는 url(공개 http·https 주소) 가운데 하나로 준다. 최대 20MB (data 는 8MB 쯤). ' +
+      '넣은 뒤 원고에 \\includegraphics{경로} 를 넣어야 PDF 에 나온다. 글 문서는 write_file 을 쓴다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: pid,
+        path: { type: 'string', description: '넣을 경로 (예: figures/result.png). 확장자가 파일 종류와 맞아야 한다' },
+        data: { type: 'string', description: '파일 내용 base64 ("data:image/png;base64,..." 도 된다)' },
+        url: { type: 'string', description: '파일을 가져올 공개 주소 (data 대신)' },
+      },
+      required: ['project_id', 'path'],
     },
   },
   {
@@ -592,6 +610,37 @@ const handlers = {
     return text(`${p.slice(1)} 를 썼습니다 (${content.split('\n').length}줄).`)
   },
 
+  async add_file(userId, { project_id: projectId, path, data, url }) {
+    await ensureWrite(userId, projectId)
+    const p = normPath(path)
+    const ext = Path.extname(p).toLowerCase()
+    if (!BINARY_TYPES.has(ext)) {
+      throw new ToolError(`넣을 수 있는 파일은 ${[...BINARY_TYPES].join(' ')} 입니다. 글 문서는 write_file 을 쓰세요`)
+    }
+    if (Boolean(data) === Boolean(url)) throw new ToolError('data(base64) 와 url 가운데 하나만 주세요')
+    let buf
+    if (data) {
+      buf = decodeBase64(data)
+      if (!buf) throw new ToolError('data 가 base64 가 아닙니다')
+    } else {
+      try {
+        buf = await fetchPublic(url)
+      } catch (err) {
+        throw new ToolError(err.message)
+      }
+    }
+    if (!buf.length) throw new ToolError('파일이 비어 있습니다')
+    if (buf.length > MAX_UPLOAD) throw new ToolError('파일이 너무 큽니다 (20MB 까지)')
+    if (!contentMatches(ext, buf)) throw new ToolError(`내용이 ${ext} 파일이 아닙니다 (확장자를 내용에 맞추세요)`)
+    if (await readDoc(projectId, p) != null) throw new ToolError(`${p.slice(1)} 는 글 문서입니다. 다른 경로를 쓰세요`)
+    await withTempFile(buf, fsPath =>
+      EditorController.promises.upsertFileWithPath(projectId, p, fsPath, null, SOURCE, userId)
+    )
+    notifyChanged(projectId, p)
+    const kb = Math.round(buf.length / 1024)
+    return text(`${p.slice(1)} 를 넣었습니다 (${kb}KB). 원고에 \\includegraphics{${p.slice(1)}} 로 넣으세요.`)
+  },
+
   async edit_file(userId, { project_id: projectId, path, old_string: from, new_string: to, replace_all: all }) {
     await ensureWrite(userId, projectId)
     const p = normPath(path)
@@ -655,6 +704,7 @@ export const INSTRUCTIONS = [
   '(5) 고친 뒤 compile 로 LaTeX 오류가 없는지 본다.',
   '고칠 때 지킬 것: \\cite·\\ref·\\label·수식($…$)·LaTeX 명령은 그대로 둔다. 뜻·주장·수치를 바꾸지 않는다. 바꾸기 전에 무엇을 왜 바꾸는지 짧게 보여 주고, 사용자가 확인만 원하면 고치지 않는다.',
   '여러 곳을 크게 고칠 때만 read_file·edit_file·write_file 을 쓴다.',
+  '그림을 넣을 때는 add_file 로 파일(base64 또는 공개 주소)을 올리고, 원고에 \\includegraphics 를 넣은 뒤 compile 로 확인한다.',
 ].join('\n')
 
 async function handleMessage(userId, msg) {
