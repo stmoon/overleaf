@@ -321,3 +321,76 @@
     letter-spacing: -0.02em;
   }
 }
+
+// 검토 패널: "해결된 것도 보기", 해결된 코멘트(흐리게), 코멘트 뒤에 바뀐 내용
+.review-panel-show-resolved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 4px 0 0;
+  font-size: 12px;
+  font-weight: normal;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.review-panel-entry-resolved {
+  opacity: 0.75;
+
+  .review-panel-entry-content {
+    background: #f9fafb;
+  }
+}
+
+.review-panel-comment-reopen {
+  margin: 4px 0 0;
+  padding: 2px 10px;
+  font-size: 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.review-panel-comment-change {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.review-panel-comment-change-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #7c3aed;
+  cursor: pointer;
+}
+
+.review-panel-comment-change-body {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #f5f3ff;
+}
+
+.review-panel-comment-change-note {
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.review-panel-comment-change-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+
+  ins {
+    background: #dcfce7;
+    color: #166534;
+    text-decoration: none;
+  }
+
+  del {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+}

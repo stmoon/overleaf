@@ -16,6 +16,7 @@ import { usePermissionsContext } from '@/features/ide-react/context/permissions-
 import { useTranslation } from 'react-i18next'
 import { debugConsole } from '@/utils/debugging'
 import { useDeepLinkContext } from '@/features/ide-react/context/deep-link-context'
+import { useShowResolved } from '../utils/show-resolved'
 
 export const ReviewPanelComment = memo<{
   comment: Change<CommentOperation>
@@ -35,7 +36,9 @@ export const ReviewPanelComment = memo<{
       deleteOwnMessage,
       deleteThread,
       addMessage,
+      reopenThread,
     } = useThreadsActionsContext()
+    const showResolved = useShowResolved()
     const { showGenericMessageModal } = useModalsContext()
     const { t } = useTranslation()
     const permissions = usePermissionsContext()
@@ -57,6 +60,22 @@ export const ReviewPanelComment = memo<{
         setProcessing(false)
       }
     }, [comment.op.t, docId, resolveThread, showGenericMessageModal, t])
+
+    // paper-assistant: 패널에 함께 보이는 해결된 코멘트를 다시 연다
+    const handleReopenComment = useCallback(async () => {
+      setProcessing(true)
+      try {
+        await reopenThread(comment.op.t, docId)
+      } catch (err) {
+        debugConsole.error(err)
+        showGenericMessageModal(
+          t('reopen_comment_error_title'),
+          t('reopen_comment_error_message')
+        )
+      } finally {
+        setProcessing(false)
+      }
+    }, [comment.op.t, docId, reopenThread, showGenericMessageModal, t])
 
     const handleEditMessage = useCallback(
       async (commentId: CommentId, content: string) => {
@@ -153,7 +172,8 @@ export const ReviewPanelComment = memo<{
     }, [comment.id, handleEnter, handleLeave])
 
     const thread = threads?.[comment.op.t]
-    if (!thread || thread.resolved || thread.messages.length === 0) {
+    const resolved = Boolean(thread?.resolved || (comment as { resolved?: boolean }).resolved)
+    if (!thread || (resolved && !showResolved) || thread.messages.length === 0) {
       return null
     }
 
@@ -162,6 +182,7 @@ export const ReviewPanelComment = memo<{
         className={classnames('review-panel-entry-comment', {
           'review-panel-entry-loaded': !!threads?.[comment.op.t],
           'review-panel-entry-hover': hovered,
+          'review-panel-entry-resolved': resolved,
         })}
         docId={docId}
         top={top}
@@ -177,7 +198,8 @@ export const ReviewPanelComment = memo<{
       >
         <ReviewPanelCommentContent
           comment={comment}
-          isResolved={false}
+          isResolved={resolved}
+          onReopen={resolved ? handleReopenComment : undefined}
           onLeave={handleMouseLeave}
           onEnter={handleMouseEnter}
           onResolve={handleResolveComment}

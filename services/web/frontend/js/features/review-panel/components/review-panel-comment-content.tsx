@@ -14,6 +14,7 @@ import {
   ThreadId,
 } from '../../../../../types/review-panel/review-panel'
 import { usePermissionsContext } from '@/features/ide-react/context/permissions-context'
+import { ReviewPanelCommentChange } from './review-panel-comment-change'
 
 export const ReviewPanelCommentContent = memo<{
   comment: Change<CommentOperation>
@@ -23,6 +24,7 @@ export const ReviewPanelCommentContent = memo<{
   onDeleteMessage?: (commentId: CommentId) => Promise<void>
   onDeleteThread?: (threadId: ThreadId) => Promise<void>
   onResolve?: () => Promise<void>
+  onReopen?: () => Promise<void>
   onLeave?: () => void
   onEnter?: () => void
 }>(
@@ -30,6 +32,7 @@ export const ReviewPanelCommentContent = memo<{
     comment,
     isResolved,
     onResolve,
+    onReopen,
     onDeleteMessage,
     onDeleteThread,
     onEdit,
@@ -115,6 +118,21 @@ export const ReviewPanelCommentContent = memo<{
             />
           </div>
         )}
+
+        {/* paper-assistant: 해결됨 표시와 다시 열기, 코멘트 뒤에 바뀐 내용 */}
+        {isResolved && onReopen && permissions.comment && (
+          <button
+            type="button"
+            className="review-panel-comment-reopen"
+            onClick={e => {
+              e.stopPropagation()
+              onReopen()
+            }}
+          >
+            다시 열기
+          </button>
+        )}
+        <ReviewPanelCommentChange threadId={comment.op.t} />
 
         {permissions.comment && !isResolved && (
           <MentionsInput

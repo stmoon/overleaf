@@ -1,3 +1,4 @@
+import { useShowResolved } from '../utils/show-resolved'
 import {
   FC,
   memo,
@@ -60,6 +61,7 @@ const ReviewPanelCurrentFile: FC = () => {
     }, 100)
   }, [])
 
+  const showResolved = useShowResolved()
   const [aggregatedRanges, setAggregatedRanges] = useState<AggregatedRanges>()
 
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -92,11 +94,8 @@ const ReviewPanelCurrentFile: FC = () => {
 
       if (threads) {
         for (const comment of ranges.comments) {
-          if (
-            !comment.resolved &&
-            threads[comment.op.t] &&
-            !threads[comment.op.t]?.resolved
-          ) {
+          const resolved = comment.resolved || threads[comment.op.t]?.resolved
+          if (threads[comment.op.t] && (!resolved || showResolved)) {
             output.comments.push(comment)
           }
         }
@@ -104,7 +103,7 @@ const ReviewPanelCurrentFile: FC = () => {
 
       setAggregatedRanges(output)
     }
-  }, [threads, ranges])
+  }, [threads, ranges, showResolved])
 
   useEffect(() => {
     buildAggregatedRanges()
