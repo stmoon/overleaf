@@ -20,6 +20,7 @@ const SUPPORTED_CONVERSION_TYPES = new Map([
   ['docx', 'docx'],
   ['markdown', 'zip'],
   ['html', 'zip'],
+  ['hwpx', 'hwpx'], // paper-assistant: 한글 문서
 ])
 
 const exportProjectConversionSchema = z.object({

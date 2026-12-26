@@ -79,11 +79,16 @@ export const ToolbarProjectTitle = () => {
         )}
         <DownloadProjectPDF />
         <DownloadProjectZip />
+        {/* paper-assistant: 워드·한글 문서로 변환 (기능 플래그 없이 늘 보인다) */}
         <ExportProjectWithConversionButton
-          featureFlag="export-docx"
           conversionType="docx"
-          label={t('export_as_docx')}
+          label="워드 문서(.docx)로 변환"
           menuBarId="export-as-docx"
+        />
+        <ExportProjectWithConversionButton
+          conversionType="hwpx"
+          label="한글 문서(.hwpx)로 변환"
+          menuBarId="export-as-hwpx"
         />
         <ExportProjectWithConversionButton
           featureFlag="export-markdown"

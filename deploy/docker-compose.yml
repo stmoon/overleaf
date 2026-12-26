@@ -48,6 +48,8 @@ services:
       PAPER_GIT_MAX_FILE_MB: ${PAPER_GIT_MAX_FILE_MB:-20}
       # claude.ai·ChatGPT 에 넣을 공개 MCP 주소 (토큰 화면에 보인다, ./mcp-tunnel.sh url)
       PAPER_MCP_PUBLIC_URL: ${PAPER_MCP_PUBLIC_URL:-}
+      # 파일 > 변환: LaTeX 원고를 워드(docx)·한글(hwpx) 문서로 (pandoc)
+      ENABLE_PANDOC_CONVERSIONS: 'true'
 
   # 바깥 관문: claude.ai·ChatGPT 커넥터용으로 /mcp 와 OAuth 주소만 넘긴다 (mcp-edge/nginx.conf).
   # 이 컴퓨터(127.0.0.1)에만 열리고, 인터넷 공개는 Cloudflare 터널(./mcp-tunnel.sh)이 따로 한다

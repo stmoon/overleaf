@@ -19,6 +19,13 @@ RUN arch="$(dpkg --print-architecture)" \
  && rm /tmp/pandoc.deb \
  && pandoc --version | head -1
 
+# 파일 > 변환 의 한글(hwpx): pypandoc-hwpx(MIT) 가 pandoc 결과를 hwpx 로 쓴다. Pillow 는 그림 크기 읽기용
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip python3-pil \
+ && pip3 install --no-cache-dir --break-system-packages pypandoc==1.15 pypandoc-hwpx==0.1.1 \
+ && python3 -c "import pypandoc_hwpx" \
+ && rm -rf /var/lib/apt/lists/*
+
 # TeX Live 보강 — 기본 이미지는 scheme-basic 이라 저널 양식에 필요한 패키지가 없다.
 # IEEEtran(collection-publishers), MDPI 클래스가 쓰는 패키지(collection-latexextra),
 # 한글(collection-langkorean: kotex·은/나눔 글꼴, xelatex·lualatex 용 xetexko·luatexko) 등.

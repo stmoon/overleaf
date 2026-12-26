@@ -135,6 +135,10 @@ async function convertToLaTeX(
   return Path.join(conversionDir, outputName)
 }
 
+// paper-assistant: 그림 정리(확장자 없는 이름·PDF 그림 → PNG)와 hwpx 용 문서 풀어 쓰기 (app/lua/)
+const LUA_DIR = Path.join(import.meta.dirname, '../lua')
+const IMAGES_FILTER = `--lua-filter=${Path.join(LUA_DIR, 'paper-export-images.lua')}`
+
 const LATEX_EXPORT_CONFIGS = {
   docx: {
     fileExtension: 'docx',
@@ -148,6 +152,31 @@ const LATEX_EXPORT_CONFIGS = {
       'docx',
       '--citeproc',
       '--number-sections',
+      IMAGES_FILTER,
+    ],
+  },
+  // 한글(hwpx): pandoc 으로 JSON 을 만든 뒤 pypandoc-hwpx 로 hwpx 를 쓴다
+  hwpx: {
+    fileExtension: 'hwpx',
+    compressOutput: false,
+    pandocExtension: 'json',
+    getPandocArgs: ({ outputPath }) => [
+      '--output',
+      outputPath,
+      '--from',
+      'latex',
+      '--to',
+      'json',
+      '--citeproc',
+      IMAGES_FILTER,
+      `--lua-filter=${Path.join(LUA_DIR, 'paper-hwpx.lua')}`,
+    ],
+    getAfterCommand: ({ inputPath, outputPath }) => [
+      'python3',
+      Path.join(LUA_DIR, 'paper-hwpx.py'),
+      inputPath,
+      '-o',
+      outputPath,
     ],
   },
   markdown: {
@@ -217,7 +246,7 @@ async function convertLaTeXToDocumentInDir(
   )
 
   if (!config.compressOutput) {
-    const outputName = `${outputId}.${config.fileExtension}`
+    const outputName = `${outputId}.${config.pandocExtension || config.fileExtension}`
     const { exitCode, stdout, stderr } = await CommandRunner.promises.run(
       conversionId,
       [
@@ -246,6 +275,29 @@ async function convertLaTeXToDocumentInDir(
       { stdout, stderr, exitCode },
       'pandoc latex-to-document conversion completed'
     )
+
+    if (config.getAfterCommand) {
+      const finalName = `${outputId}.${config.fileExtension}`
+      const after = await CommandRunner.promises.run(
+        conversionId,
+        config.getAfterCommand({ inputPath: outputName, outputPath: finalName }),
+        compileDir,
+        Settings.pandocImage,
+        timeoutMs,
+        {},
+        'conversions',
+        null
+      )
+      await fs.rm(Path.join(compileDir, outputName), { force: true })
+      if (after.exitCode !== 0) {
+        throw new ConversionError(`${type} conversion failed`, {
+          type,
+          exitCode: after.exitCode,
+          stderr: after.stderr,
+        })
+      }
+      return Path.join(compileDir, finalName)
+    }
 
     return Path.join(compileDir, outputName)
   }

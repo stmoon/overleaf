@@ -15,7 +15,7 @@ import { OpenDocuments } from '../editor/open-documents'
 const SLOW_CONVERSION_THRESHOLD = 2000
 
 export default function useConvertProject(
-  type: 'docx' | 'markdown' | 'html',
+  type: 'docx' | 'markdown' | 'html' | 'hwpx',
   openDocs: OpenDocuments,
   getRootDocInfo: () => RootDocInfo
 ) {

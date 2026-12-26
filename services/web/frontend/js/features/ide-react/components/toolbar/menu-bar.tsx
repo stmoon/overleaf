@@ -103,10 +103,20 @@ export const ToolbarMenuBar = () => {
             children: [
               'download-as-source-zip',
               'download-pdf',
-              'export-as-docx',
               'export-as-markdown',
               'export-as-html',
             ],
+          },
+        ],
+      },
+      // paper-assistant: 파일 > 변환 (LaTeX 원고를 워드·한글 문서로)
+      {
+        id: 'file-convert',
+        children: [
+          {
+            id: 'file-convert-group',
+            title: '변환',
+            children: ['export-as-docx', 'export-as-hwpx'],
           },
         ],
       },
