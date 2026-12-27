@@ -131,35 +131,30 @@ function RefTitle({ r, side }: { r: CompareRef; side: string }) {
 }
 
 export default function SplitDiffView() {
-  const { projectId, selection } = useHistoryContext()
+  const { projectId, selection, setSelection } = useHistoryContext()
   const { picks } = useCompareState()
   const [older, newer] = useMemo(() => [...picks].sort((a, b) => a.date - b.date), [picks])
 
-  // 고를 수 있는 파일: 히스토리가 아는 파일 + (둘 다 커밋이면) 두 커밋 사이에 바뀐 파일
+  // 비교할 파일은 왼쪽 파일 목록에서 고른 파일을 따른다 (편집된 파일이 아니어도)
+  const path =
+    selection.selectedFile?.pathname ?? selection.previouslySelectedPathname ?? 'main.tex'
+
+  // 둘 다 커밋이면 두 커밋 사이에 바뀐 파일을 위에 보여 주고, 누르면 그 파일로
   const [changed, setChanged] = useState<string[]>([])
   useEffect(() => {
     setChanged([])
     if (older?.kind === 'git' && newer?.kind === 'git') {
       gitApi
         .diff(newer.hash, older.hash)
-        .then(r => setChanged((r.changed || []).filter(c => c.status !== 'D').map(c => c.path)))
+        .then(r => setChanged((r.changed || []).map(c => c.path)))
         .catch(() => {})
     }
   }, [older, newer])
-  const files = useMemo(() => {
-    const names = new Set<string>(changed)
-    selection.files.forEach(f => {
-      if (f.pathname) names.add(f.pathname)
+  const pickFile = (name: string) =>
+    setSelection(prev => {
+      const file = prev.files.find(f => f.pathname === name) ?? { pathname: name, editable: true }
+      return { ...prev, selectedFile: file, previouslySelectedPathname: name }
     })
-    return [...names].sort()
-  }, [changed, selection.files])
-
-  const initial =
-    selection.selectedFile?.pathname ?? selection.previouslySelectedPathname ?? changed[0] ?? 'main.tex'
-  const [path, setPath] = useState<string>(initial)
-  useEffect(() => {
-    if (changed.length && !changed.includes(path) && !selection.selectedFile) setPath(changed[0])
-  }, [changed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [sides, setSides] = useState<{ a: Side; b: Side } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -230,14 +225,9 @@ export default function SplitDiffView() {
   return (
     <div className="doc-panel paper-split-panel">
       <div className="history-header toolbar-container paper-split-toolbar">
-        <select className="form-select form-select-sm paper-split-file" value={path} onChange={e => setPath(e.target.value)}>
-          {(files.includes(path) ? files : [path, ...files]).map(f => (
-            <option key={f} value={f}>
-              {changed.includes(f) ? '● ' : ''}
-              {f}
-            </option>
-          ))}
-        </select>
+        <span className="paper-split-file" title="왼쪽 파일 목록에서 다른 파일을 고르면 그 파일을 비교합니다">
+          {path}
+        </span>
         {sides && (
           <span className="paper-split-stats">
             <span className="paper-split-stats-add">+{stats.add}</span> <span className="paper-split-stats-del">−{stats.del}</span>
@@ -247,11 +237,26 @@ export default function SplitDiffView() {
           비교 닫기
         </button>
       </div>
+      {changed.length > 0 && (
+        <div className="paper-split-changed">
+          <span>두 커밋 사이에 바뀐 파일:</span>
+          {changed.map(f => (
+            <button
+              type="button"
+              key={f}
+              className={f === path ? 'active' : undefined}
+              onClick={() => pickFile(f)}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="paper-split-heads">
         <RefTitle r={older} side="왼쪽 (이전)" />
         <RefTitle r={newer} side="오른쪽 (이후)" />
       </div>
-      <div className="doc-container paper-split-container">
+      <div className="paper-split-container">
         {error ? (
           <div className="paper-split-note">불러오지 못했습니다: {error}</div>
         ) : !sides ? (
