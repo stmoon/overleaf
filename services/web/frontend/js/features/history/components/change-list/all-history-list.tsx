@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import HistoryVersion from './history-version'
 import LoadingSpinner from '../../../../shared/components/loading-spinner'
 import { OwnerPaywallPrompt } from './owner-paywall-prompt'
@@ -7,6 +7,12 @@ import { isVersionSelected } from '../../utils/history-details'
 import { useUserContext } from '../../../../shared/context/user-context'
 import useDropdownActiveItem from '../../hooks/use-dropdown-active-item'
 import { useHistoryContext } from '../../context/history-context'
+// paper-assistant: Git 커밋을 날짜 순서에 맞춰 함께 보인다
+import { GitCommitItems } from '../../../../../../modules/paper-assistant/frontend/js/components/history-compare/git-commit-item'
+import {
+  interleave,
+  useCompareState,
+} from '../../../../../../modules/paper-assistant/frontend/js/components/history-compare/store'
 
 function AllHistoryList() {
   const { id: currentUserId } = useUserContext()
@@ -36,6 +42,13 @@ function AllHistoryList() {
   const showNonOwnerPaywall = showPaywall && !currentUserIsOwner
   const visibleUpdates =
     visibleUpdateCount === null ? updates : updates.slice(0, visibleUpdateCount)
+  const { commits } = useCompareState()
+  const gitPlaced = interleave(
+    visibleUpdates,
+    u => u.meta.end_ts,
+    commits,
+    atEnd
+  )
 
   // Create an intersection observer that watches for any part of an element
   // positioned at the bottom of the list to be visible
@@ -112,8 +125,9 @@ function AllHistoryList() {
               selectionState === 'belowSelected')
 
           return (
+            <Fragment key={`${update.fromV}_${update.toV}`}>
+            <GitCommitItems commits={gitPlaced.before[index]} />
             <HistoryVersion
-              key={`${update.fromV}_${update.toV}`}
               update={update}
               faded={faded}
               showDivider={showDivider}
@@ -131,8 +145,10 @@ function AllHistoryList() {
               }
               dropdownActive={dropdownActive}
             />
+            </Fragment>
           )
         })}
+        <GitCommitItems commits={gitPlaced.tail} />
       </div>
       {showOwnerPaywall ? <OwnerPaywallPrompt /> : null}
       {showNonOwnerPaywall ? <NonOwnerPaywallPrompt /> : null}

@@ -35,6 +35,10 @@ function place() {
     if (pr.left <= left + 4 && pr.right < right) left = Math.max(left, pr.right)
     else if (pr.right >= right - 4 && pr.left > left) right = Math.min(right, pr.left)
   }
+  // 편집기 아래에 붙는 찾기·바꾸기 창(.cm-panels-bottom)은 테두리 밖으로 뺀다 (테두리가 입력칸을 가로지르지 않게)
+  let bottom = r.bottom
+  const bp = marked?.querySelector('.cm-panels-bottom')?.getBoundingClientRect()
+  if (bp && bp.height > 4 && bp.top > r.top + 20 && bp.top < bottom) bottom = bp.top
   const host = marked?.closest(HOST) ?? document.querySelector(HOST) ?? document.body
   if (box.parentElement !== host) host.append(box)
   Object.assign(box.style, {
@@ -42,7 +46,7 @@ function place() {
     left: `${left}px`,
     top: `${r.top}px`,
     width: `${right - left}px`,
-    height: `${r.height}px`,
+    height: `${bottom - r.top}px`,
   })
 }
 
