@@ -366,7 +366,8 @@ export function columnAligns(spec: string) {
     else if (c === 'r' || c === 'R') out.push('right')
     else if (c === 'L' || c === 'C') out.push(c === 'L' ? 'left' : 'center')
     else if ('pmbX'.includes(c)) {
-      out.push('left')
+      // 폭이 정해진 열: 줄바꿈 허용 (justify 로 표시)
+      out.push('justify')
       let j = i + 1
       while (s[j] === ' ') j++
       if (s[j] === '{') i = Math.max(i, matchBrace(s, j))
@@ -435,6 +436,32 @@ export function parseTabular(body: string, aligns: string[]): Row[] {
   return rows
 }
 
+/** 표가 상자보다 넓으면 PDF 의 \resizebox 처럼 통째로 줄인다 (상자 폭이 바뀌면 다시) */
+function fitTable(view: EditorView, frame: HTMLElement, table: HTMLElement) {
+  let last = -1
+  // eslint-disable-next-line prefer-const
+  let ro: ResizeObserver
+  const fit = () => {
+    if (!frame.isConnected) {
+      ro.disconnect()
+      return
+    }
+    const avail = frame.clientWidth
+    if (!avail || avail === last) return
+    last = avail
+    table.style.zoom = '1'
+    const w = table.offsetWidth
+    const z = w > avail ? Math.max(0.35, avail / w) : 1
+    table.style.zoom = String(z)
+    view.requestMeasure()
+  }
+  ro = new ResizeObserver(fit)
+  requestAnimationFrame(() => {
+    if (frame.isConnected) ro.observe(frame)
+    fit()
+  })
+}
+
 const ruleCss = (w: number) =>
   w >= 2 ? '1.6px solid #111' : w >= 1 ? '0.8px solid #111' : w > 0 ? '0.5px solid #555' : ''
 
@@ -474,14 +501,18 @@ class TableWidget extends PaperBlockWidget {
     const close = src.indexOf(closeTag, end)
     const rows = parseTabular(src.slice(end, close < 0 ? undefined : close), aligns)
 
+    // PDF 처럼: l·c·r 열은 줄바꿈하지 않고, 넓은 표는 글자를 줄여(축소) 한 폭에 맞춘다
     const table = document.createElement('table')
-    table.style.cssText = 'border-collapse:collapse;margin:0 auto;font-size:14px'
+    table.style.cssText = 'border-collapse:collapse;margin:0 auto;font-size:13px;line-height:1.3'
     for (const r of rows) {
       const tr = document.createElement('tr')
       for (const cell of r.cells) {
         const td = document.createElement('td')
         if (cell.span > 1) td.colSpan = cell.span
-        td.style.cssText = `padding:3px 14px;text-align:${cell.align};vertical-align:top`
+        const wrap = cell.align === 'justify'
+        td.style.cssText =
+          `padding:2px 7px;text-align:${wrap ? 'left' : cell.align};vertical-align:top;` +
+          (wrap ? 'min-width:7em' : 'white-space:nowrap')
         if (r.ruleAbove) td.style.borderTop = ruleCss(r.ruleAbove)
         if (r.ruleBelow) td.style.borderBottom = ruleCss(r.ruleBelow)
         setLatexHtml(td, cell.src, ctx)
@@ -489,7 +520,12 @@ class TableWidget extends PaperBlockWidget {
       }
       table.append(tr)
     }
-    el.append(table)
+    const frame = document.createElement('div')
+    frame.className = 'paper-table-frame'
+    frame.style.cssText = 'overflow:hidden'
+    frame.append(table)
+    el.append(frame)
+    fitTable(view, frame, table)
 
     // 표 아래 글 (Note: ..., tablenotes)
     const after = close >= 0 ? src.slice(close + closeTag.length) : ''
