@@ -1,12 +1,14 @@
 // 고른 두 시점(Git 커밋·기록·레이블)의 파일을 왼쪽(이전)·오른쪽(이후)으로 나란히 비교한다.
+//  - "바뀐 파일 전체": 두 시점 사이에 바뀐 파일을 모두 차례로 / "고른 파일만": 왼쪽 파일 목록에서 고른 파일
+//    (왼쪽 목록에서 파일을 누르면 그 파일만 보기로 바뀐다)
 //  - 지운 줄은 왼쪽 빨강, 넣은 줄은 오른쪽 초록, 고친 줄은 양쪽 노랑에 바뀐 단어만 진하게
 //  - 같은 줄이 길게 이어지면 접고, 눌러서 펼친다
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { useHistoryContext } from '@/features/history/context/history-context'
 import { diffDoc } from '@/features/history/services/api'
 import { gitApi } from '../../util/api'
-import { clearPicks, type CompareRef, useCompareState } from './store'
+import { clearPicks, type CompareRef, refKey, useCompareState } from './store'
 
 type Side = { text: string | null; binary?: boolean }
 type Cell = { no: number; text: string; other?: string }
@@ -18,7 +20,20 @@ type Row =
 
 const CONTEXT = 3
 
-async function textAt(projectId: string, ref: CompareRef, path: string): Promise<Side> {
+const sideCache = new Map<string, Promise<Side>>()
+/** 같은 시점·파일은 한 번만 읽는다 (전체 보기와 파일 보기가 같이 쓴다) */
+function textAt(projectId: string, ref: CompareRef, path: string): Promise<Side> {
+  const key = `${projectId}|${refKey(ref)}|${path}`
+  let p = sideCache.get(key)
+  if (!p) {
+    p = readSide(projectId, ref, path)
+    p.catch(() => sideCache.delete(key))
+    sideCache.set(key, p)
+  }
+  return p
+}
+
+async function readSide(projectId: string, ref: CompareRef, path: string): Promise<Side> {
   if (ref.kind === 'git') {
     try {
       const r = await gitApi.file(ref.hash, path)
@@ -130,66 +145,25 @@ function RefTitle({ r, side }: { r: CompareRef; side: string }) {
   )
 }
 
-export default function SplitDiffView() {
-  const { projectId, selection, setSelection } = useHistoryContext()
-  const { picks } = useCompareState()
-  const [older, newer] = useMemo(() => [...picks].sort((a, b) => a.date - b.date), [picks])
+/** 비교할 수 있는 글 파일 */
+const TEXT_FILE = /\.(tex|bib|md|txt|cls|sty|bst|bbx|cbx|ltx|dtx|ins|csv|tsv|json|ya?ml|py|m|lua|xml|html?)$/i
 
-  // 비교할 파일은 왼쪽 파일 목록에서 고른 파일을 따른다 (편집된 파일이 아니어도)
-  const path =
-    selection.selectedFile?.pathname ?? selection.previouslySelectedPathname ?? 'main.tex'
-
-  // 둘 다 커밋이면 두 커밋 사이에 바뀐 파일을 위에 보여 주고, 누르면 그 파일로
-  const [changed, setChanged] = useState<string[]>([])
-  useEffect(() => {
-    setChanged([])
-    if (older?.kind === 'git' && newer?.kind === 'git') {
-      gitApi
-        .diff(newer.hash, older.hash)
-        .then(r => setChanged((r.changed || []).map(c => c.path)))
-        .catch(() => {})
+function countStats(rows: Row[]) {
+  let add = 0
+  let del = 0
+  for (const r of rows) {
+    if (r.kind === 'add') add++
+    else if (r.kind === 'del') del++
+    else if (r.kind === 'change') {
+      add++
+      del++
     }
-  }, [older, newer])
-  const pickFile = (name: string) =>
-    setSelection(prev => {
-      const file = prev.files.find(f => f.pathname === name) ?? { pathname: name, editable: true }
-      return { ...prev, selectedFile: file, previouslySelectedPathname: name }
-    })
+  }
+  return { add, del }
+}
 
-  const [sides, setSides] = useState<{ a: Side; b: Side } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    if (!older || !newer) return
-    let alive = true
-    setSides(null)
-    setError(null)
-    Promise.all([textAt(projectId, older, path), textAt(projectId, newer, path)])
-      .then(([a, b]) => alive && setSides({ a, b }))
-      .catch(e => alive && setError(String(e?.message || e)))
-    return () => {
-      alive = false
-    }
-  }, [projectId, older, newer, path])
-
-  const rows = useMemo(
-    () => (sides && !sides.a.binary && !sides.b.binary ? buildRows(sides.a.text ?? '', sides.b.text ?? '') : []),
-    [sides]
-  )
-  const stats = useMemo(() => {
-    let add = 0
-    let del = 0
-    for (const r of rows) {
-      if (r.kind === 'add') add++
-      else if (r.kind === 'del') del++
-      else if (r.kind === 'change') {
-        add++
-        del++
-      }
-    }
-    return { add, del }
-  }, [rows])
-
-  // 같은 줄이 CONTEXT*2 보다 길게 이어지면 접는다
+/** 한 파일의 나란히 표 (같은 줄이 길면 접기) */
+function FileDiffTable({ rows }: { rows: Row[] }) {
   const [opened, setOpened] = useState<Set<number>>(new Set())
   useEffect(() => setOpened(new Set()), [rows])
   const blocks = useMemo(() => {
@@ -217,20 +191,197 @@ export default function SplitDiffView() {
     }
     return out
   }, [rows])
+  return (
+    <table className="paper-split-table">
+      <colgroup>
+        <col className="paper-split-col-no" />
+        <col />
+        <col className="paper-split-col-no" />
+        <col />
+      </colgroup>
+      <tbody>
+        {blocks.map((b, bi) =>
+          b.type === 'fold' && !opened.has(b.id) ? (
+            <tr key={`f${b.id}`} className="paper-split-fold">
+              <td colSpan={4}>
+                <button type="button" onClick={() => setOpened(s => new Set(s).add(b.id))}>
+                  ⋯ 같은 줄 {b.rows.length}개 펼치기
+                </button>
+              </td>
+            </tr>
+          ) : (
+            <Fragment key={`b${bi}`}>
+              {b.rows.map((r, ri) => (
+                <tr key={ri} className={`paper-split-row paper-split-row-${r.kind}`}>
+                  <CellView cell={'l' in r ? r.l : undefined} side="l" kind={r.kind} />
+                  <CellView cell={'r' in r ? r.r : undefined} side="r" kind={r.kind} />
+                </tr>
+              ))}
+            </Fragment>
+          )
+        )}
+      </tbody>
+    </table>
+  )
+}
+
+type FileResult = {
+  path: string
+  status: 'same' | 'changed' | 'added' | 'deleted' | 'binary'
+  rows: Row[]
+  add: number
+  del: number
+}
+
+async function compareFile(projectId: string, older: CompareRef, newer: CompareRef, path: string): Promise<FileResult> {
+  const [a, b] = await Promise.all([textAt(projectId, older, path), textAt(projectId, newer, path)])
+  if (a.binary || b.binary) return { path, status: 'binary', rows: [], add: 0, del: 0 }
+  const rows = buildRows(a.text ?? '', b.text ?? '')
+  const { add, del } = countStats(rows)
+  const status =
+    a.text === null && b.text !== null
+      ? 'added'
+      : b.text === null && a.text !== null
+        ? 'deleted'
+        : add || del
+          ? 'changed'
+          : 'same'
+  return { path, status, rows, add, del }
+}
+
+const STATUS_LABEL: Record<FileResult['status'], string> = {
+  same: '같음',
+  changed: '바뀜',
+  added: '새 파일',
+  deleted: '지운 파일',
+  binary: '바이너리',
+}
+
+export default function SplitDiffView() {
+  const { projectId, selection, setSelection } = useHistoryContext()
+  const { picks } = useCompareState()
+  const [older, newer] = useMemo(() => [...picks].sort((a, b) => a.date - b.date), [picks])
+
+  // 보기: 바뀐 파일 전체(all) / 왼쪽 목록에서 고른 파일만(file)
+  const [mode, setMode] = useState<'all' | 'file'>('all')
+  const path = selection.selectedFile?.pathname ?? selection.previouslySelectedPathname ?? 'main.tex'
+  // 왼쪽 파일 목록에서 다른 파일을 누르면 그 파일만 보기로
+  const lastPath = useRef(path)
+  useEffect(() => {
+    if (lastPath.current !== path) {
+      lastPath.current = path
+      setMode('file')
+    }
+  }, [path])
+  // 두 시점을 새로 고르면 전체 보기부터
+  const pairKey = older && newer ? `${refKey(older)}|${refKey(newer)}` : ''
+  useEffect(() => setMode('all'), [pairKey])
+
+  const pickFile = (name: string) => {
+    setSelection(prev => {
+      const file = prev.files.find(f => f.pathname === name) ?? { pathname: name, editable: true }
+      return { ...prev, selectedFile: file, previouslySelectedPathname: name }
+    })
+    lastPath.current = name
+    setMode('file')
+  }
+
+  // 비교할 후보 파일: 왼쪽 목록의 글 파일 + (두 커밋이면) git 이 바뀌었다고 한 파일
+  const treeFiles = useMemo(
+    () => selection.files.map(f => f.pathname).filter(p => TEXT_FILE.test(p)),
+    [selection.files]
+  )
+  const [gitChanged, setGitChanged] = useState<string[]>([])
+  useEffect(() => {
+    setGitChanged([])
+    if (older?.kind === 'git' && newer?.kind === 'git') {
+      gitApi
+        .diff(newer.hash, older.hash)
+        .then(r => setGitChanged((r.changed || []).map(c => c.path).filter(p => TEXT_FILE.test(p))))
+        .catch(() => {})
+    }
+  }, [older, newer])
+  const candidates = useMemo(
+    () => Array.from(new Set([...treeFiles, ...gitChanged])).sort(),
+    [treeFiles, gitChanged]
+  )
+
+  // 모든 후보를 비교해 바뀐 파일을 찾는다
+  const [results, setResults] = useState<FileResult[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!older || !newer) return
+    let alive = true
+    setResults(null)
+    setError(null)
+    Promise.all(
+      candidates.map(p =>
+        compareFile(projectId, older, newer, p).catch(
+          (): FileResult => ({ path: p, status: 'same', rows: [], add: 0, del: 0 })
+        )
+      )
+    )
+      .then(r => alive && setResults(r))
+      .catch(e => alive && setError(String(e?.message || e)))
+    return () => {
+      alive = false
+    }
+  }, [projectId, older, newer, candidates])
+
+  // 고른 파일 하나 (후보에 없던 파일도)
+  const [single, setSingle] = useState<FileResult | null>(null)
+  useEffect(() => {
+    if (!older || !newer || mode !== 'file') return
+    let alive = true
+    setSingle(null)
+    compareFile(projectId, older, newer, path)
+      .then(r => alive && setSingle(r))
+      .catch(e => alive && setError(String(e?.message || e)))
+    return () => {
+      alive = false
+    }
+  }, [projectId, older, newer, path, mode])
+
+  const changed = useMemo(
+    () => (results || []).filter(r => r.status !== 'same' && r.status !== 'binary'),
+    [results]
+  )
+  const total = useMemo(
+    () => changed.reduce((s, r) => ({ add: s.add + r.add, del: s.del + r.del }), { add: 0, del: 0 }),
+    [changed]
+  )
 
   if (!older || !newer) return null
-  const missingA = sides && sides.a.text === null && !sides.a.binary
-  const missingB = sides && sides.b.text === null && !sides.b.binary
+  const shown = mode === 'all' ? total : single
 
   return (
     <div className="doc-panel paper-split-panel">
       <div className="history-header toolbar-container paper-split-toolbar">
-        <span className="paper-split-file" title="왼쪽 파일 목록에서 다른 파일을 고르면 그 파일을 비교합니다">
-          {path}
-        </span>
-        {sides && (
+        <div className="paper-split-modes" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'all'}
+            className={mode === 'all' ? 'active' : undefined}
+            onClick={() => setMode('all')}
+          >
+            바뀐 파일 전체{results ? ` (${changed.length})` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'file'}
+            className={mode === 'file' ? 'active' : undefined}
+            onClick={() => setMode('file')}
+            title="왼쪽 파일 목록에서 다른 파일을 누르면 그 파일을 비교합니다"
+          >
+            이 파일만: <span className="paper-split-file">{path}</span>
+          </button>
+        </div>
+        {shown && (
           <span className="paper-split-stats">
-            <span className="paper-split-stats-add">+{stats.add}</span> <span className="paper-split-stats-del">−{stats.del}</span>
+            <span className="paper-split-stats-add">+{shown.add}</span>{' '}
+            <span className="paper-split-stats-del">−{shown.del}</span>
           </span>
         )}
         <button type="button" className="btn btn-sm btn-secondary paper-split-close" onClick={clearPicks}>
@@ -239,15 +390,17 @@ export default function SplitDiffView() {
       </div>
       {changed.length > 0 && (
         <div className="paper-split-changed">
-          <span>두 커밋 사이에 바뀐 파일:</span>
+          <span>바뀐 파일:</span>
           {changed.map(f => (
             <button
               type="button"
-              key={f}
-              className={f === path ? 'active' : undefined}
-              onClick={() => pickFile(f)}
+              key={f.path}
+              className={mode === 'file' && f.path === path ? 'active' : undefined}
+              onClick={() => pickFile(f.path)}
+              title={STATUS_LABEL[f.status]}
             >
-              {f}
+              {f.path} <span className="paper-split-stats-add">+{f.add}</span>{' '}
+              <span className="paper-split-stats-del">−{f.del}</span>
             </button>
           ))}
         </div>
@@ -259,48 +412,41 @@ export default function SplitDiffView() {
       <div className="paper-split-container">
         {error ? (
           <div className="paper-split-note">불러오지 못했습니다: {error}</div>
-        ) : !sides ? (
+        ) : mode === 'all' ? (
+          !results ? (
+            <div className="paper-split-note">바뀐 파일을 찾는 중…</div>
+          ) : changed.length === 0 ? (
+            <div className="paper-split-note">두 시점 사이에 바뀐 글 파일이 없습니다.</div>
+          ) : (
+            changed.map(f => (
+              <section key={f.path} className="paper-split-section">
+                <button type="button" className="paper-split-section-head" onClick={() => pickFile(f.path)}>
+                  <span className="paper-split-file">{f.path}</span>
+                  <span className={`paper-split-status paper-split-status-${f.status}`}>{STATUS_LABEL[f.status]}</span>
+                  <span className="paper-split-stats">
+                    <span className="paper-split-stats-add">+{f.add}</span>{' '}
+                    <span className="paper-split-stats-del">−{f.del}</span>
+                  </span>
+                </button>
+                <FileDiffTable rows={f.rows} />
+              </section>
+            ))
+          )
+        ) : !single ? (
           <div className="paper-split-note">불러오는 중…</div>
-        ) : sides.a.binary || sides.b.binary ? (
+        ) : single.status === 'binary' ? (
           <div className="paper-split-note">바이너리 파일은 나란히 비교할 수 없습니다.</div>
         ) : (
           <>
-            {(missingA || missingB) && (
+            {single.status === 'added' && <div className="paper-split-note">왼쪽 시점에는 이 파일이 없습니다.</div>}
+            {single.status === 'deleted' && <div className="paper-split-note">오른쪽 시점에는 이 파일이 없습니다.</div>}
+            {single.status === 'same' && (
               <div className="paper-split-note">
-                {missingA ? '왼쪽' : '오른쪽'} 시점에는 이 파일이 없습니다.
+                두 시점의 이 파일 내용이 같습니다.
+                {changed.length > 0 && ' 위의 "바뀐 파일" 이나 "바뀐 파일 전체" 를 눌러 보세요.'}
               </div>
             )}
-            {!rows.some(r => r.kind !== 'same') && <div className="paper-split-note">두 시점의 이 파일 내용이 같습니다.</div>}
-            <table className="paper-split-table">
-              <colgroup>
-                <col className="paper-split-col-no" />
-                <col />
-                <col className="paper-split-col-no" />
-                <col />
-              </colgroup>
-              <tbody>
-                {blocks.map((b, bi) =>
-                  b.type === 'fold' && !opened.has(b.id) ? (
-                    <tr key={`f${b.id}`} className="paper-split-fold">
-                      <td colSpan={4}>
-                        <button type="button" onClick={() => setOpened(s => new Set(s).add(b.id))}>
-                          ⋯ 같은 줄 {b.rows.length}개 펼치기
-                        </button>
-                      </td>
-                    </tr>
-                  ) : (
-                    <Fragment key={`b${bi}`}>
-                      {b.rows.map((r, ri) => (
-                        <tr key={ri} className={`paper-split-row paper-split-row-${r.kind}`}>
-                          <CellView cell={'l' in r ? r.l : undefined} side="l" kind={r.kind} />
-                          <CellView cell={'r' in r ? r.r : undefined} side="r" kind={r.kind} />
-                        </tr>
-                      ))}
-                    </Fragment>
-                  )
-                )}
-              </tbody>
-            </table>
+            <FileDiffTable rows={single.rows} />
           </>
         )}
       </div>

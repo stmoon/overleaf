@@ -701,3 +701,83 @@
     }
   }
 }
+
+// 나란히 비교: 바뀐 파일 전체 / 이 파일만
+.paper-split-modes {
+  display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+
+  button {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+    max-width: 420px;
+    padding: 2px 10px;
+    border: 0;
+    background: #fff;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    & + button {
+      border-left: 1px solid #d1d5db;
+    }
+
+    &.active {
+      color: #fff;
+      background: #15803d;
+
+      .paper-split-file {
+        color: #fff;
+      }
+    }
+  }
+}
+
+.paper-split-section {
+  display: block;
+  border-bottom: 6px solid #f1f5f9;
+}
+
+.paper-split-section-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: #eef2ff;
+  }
+}
+
+.paper-split-status {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.paper-split-status-added {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.paper-split-status-deleted {
+  color: #991b1b;
+  background: #fee2e2;
+}
