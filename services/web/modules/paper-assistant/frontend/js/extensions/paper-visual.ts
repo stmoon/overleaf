@@ -1333,8 +1333,14 @@ function buildLayout(state: EditorState): DecorationSet {
     const ctx = latexContext(state.doc)
     const key = `${version}:${manuscriptVersion()}`
     if (style.title) {
+      // 프리앰블부터 \maketitle 줄까지를 PDF 의 제목부 하나로 그린다.
+      // 커서가 프리앰블 글 안(첫 글자 뒤 ~ \begin{document} 앞)에 있을 때만 원문을 보인다:
+      // Overleaf 는 문서를 열면 커서를 0 이나 \maketitle 안에 두므로 그 자리는 원문을 펼치는 이유가 아니다
       const r = maketitleRange(state)
-      if (r && !touched(r.from, r.to)) {
+      const begin = state.doc.toString().search(/\\begin\{document\}/)
+      const editing = sel.some(x => x.to > 0 && x.from < begin)
+      if (r && begin >= 0 && !editing) {
+        r.from = 0
         const widget = new TitleWidget(style.title, style.header, ctx, `${key}:${JSON.stringify(style.title)}`)
         out.push(Decoration.replace({ block: true, widget }).range(r.from, r.to))
       }
@@ -1359,7 +1365,7 @@ const layoutField = StateField.define<DecorationSet>({
     if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(toggleVisualEffect))) return buildLayout(tr.state)
     return value
   },
-  provide: f => Prec.highest(EditorView.decorations.from(f)),
+  provide: f => [Prec.highest(EditorView.decorations.from(f)), EditorView.atomicRanges.of(view => view.state.field(f))],
 })
 
 
@@ -1464,7 +1470,10 @@ const styleAttributes = EditorView.editorAttributes.of((view): Record<string, st
   if (!style) return null
   const cls: string[] = []
   const vars: string[] = []
-  if (style.sans) cls.push('paper-sans')
+  if (style.sans) {
+    cls.push('paper-sans')
+    vars.push(`--visual-font-family: ${SANS} !important`)
+  }
   if (style.sectionCenter) cls.push('paper-sec-center')
   if (style.sectionScale) {
     cls.push('paper-sec-scale')
@@ -1495,6 +1504,7 @@ const styleTheme = EditorView.baseTheme({
     fontWeight: 700,
   },
   '.paper-title-block': {
+    whiteSpace: 'normal',
     padding: '8px 0 14px',
     lineHeight: 1.6,
     cursor: 'pointer',
@@ -1510,7 +1520,7 @@ const styleTheme = EditorView.baseTheme({
   '.paper-title-field + .paper-title-titleen, .paper-title-field + .paper-title-title': { marginTop: '1em' },
   '.paper-title-rule': { border: 0, borderTop: '2px solid currentColor', opacity: 1, margin: '0.6em 0' },
   '.paper-title-label': { display: 'inline-block', minWidth: '6.5em', paddingLeft: '1.2em', marginRight: '0.3em' },
-  '.paper-macro-paragraph': { padding: '2px 0', cursor: 'text' },
+  '.paper-macro-paragraph': { padding: '2px 0', cursor: 'text', whiteSpace: 'normal' },
 })
 
 export const paperVisual: Extension = [
