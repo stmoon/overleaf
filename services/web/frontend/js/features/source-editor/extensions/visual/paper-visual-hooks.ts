@@ -9,6 +9,8 @@ import { WidgetType } from '@codemirror/view'
 
 export type PaperVisualHooks = {
   citeLabel?: (state: EditorState, keys: string[]) => string | null
+  /** 인용을 위첨자로 그릴지 (클래스가 \cite 를 \textsuperscript 로 바꾼 경우) */
+  citeSup?: (state: EditorState) => boolean
   /** \ref{key} / \eqref{key} → PDF 와 같은 번호 (모르면 null: 원래 모양) */
   refLabel?: (state: EditorState, command: string, key: string) => string | null
   /** figure / table / algorithm 환경 → 직접 그린 모습 */
@@ -27,19 +29,22 @@ export type PaperVisualHooks = {
 export const paperVisualHooks: PaperVisualHooks = {}
 
 export class PaperCiteWidget extends WidgetType {
-  constructor(readonly label: string) {
+  constructor(
+    readonly label: string,
+    readonly sup = false
+  ) {
     super()
   }
 
   toDOM() {
-    const el = document.createElement('span')
+    const el = document.createElement(this.sup ? 'sup' : 'span')
     el.className = 'ol-cm-paper-cite'
     el.textContent = this.label
     return el
   }
 
   eq(other: PaperCiteWidget) {
-    return other.label === this.label
+    return other.label === this.label && other.sup === this.sup
   }
 
   ignoreEvent(event: Event) {

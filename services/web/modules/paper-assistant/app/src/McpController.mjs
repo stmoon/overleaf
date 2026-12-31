@@ -881,14 +881,21 @@ async function manuscript(req, res) {
   const { docs: entities } = ProjectEntityHandler.getAllEntitiesFromProject(project)
   const all = await docsOf(projectId)
   const docs = {}
+  // 클래스·스타일 파일은 문단이 없으니 docs 에 넣지 않고 따로 보낸다
+  // (Visual 이 제목부·안내문·절 제목·인용 모양을 PDF 처럼 그리려고 읽는다)
+  const styles = {}
   for (const [path, doc] of Object.entries(all)) {
-    // 문단이 없는 파일(참고문헌·클래스·스타일)은 보내지 않는다
-    if (/\.(bib|cls|bst|sty|clo|bbx|cbx|def|cfg)$/i.test(path)) continue
+    if (/\.(cls|sty)$/i.test(path)) {
+      const text = (doc.lines || []).join('\n')
+      if (text.length < 400000) styles[path] = text
+      continue
+    }
+    if (/\.(bib|bst|clo|bbx|cbx|def|cfg)$/i.test(path)) continue
     docs[path] = (doc.lines || []).join('\n')
   }
   const root = entities.find(d => String(d.doc._id) === String(project.rootDoc_id))?.path ?? null
   const docIds = Object.fromEntries(entities.filter(d => docs[d.path] != null).map(d => [d.path, String(d.doc._id)]))
-  res.json({ root, docs, docIds })
+  res.json({ root, docs, docIds, styles })
 }
 
 export default {

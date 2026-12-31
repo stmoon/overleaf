@@ -16,7 +16,13 @@ const buildOutline = buildOutlineJs as unknown as (
   root: string | null
 ) => { paragraphs: { p: number; fileP: number; file: string; startLine: number }[] }
 
-type Manuscript = { root: string | null; docs: Record<string, string>; docIds: Record<string, string> }
+type Manuscript = {
+  root: string | null
+  docs: Record<string, string>
+  docIds: Record<string, string>
+  /** 클래스·스타일 파일 (경로 → 글) */
+  styles?: Record<string, string>
+}
 
 /** 논문 문단 하나: n 은 논문 번호, local 은 파일 안 순서(0부터) */
 export type PaperPara = { n: number; file: string; local: number; startLine: number }
@@ -207,6 +213,16 @@ export function matchOtherFile(around: string): { file: string; line: number; sc
 /** 원고를 새로 받을 때마다 바뀌는 번호 (Visual 의 \input 그림을 다시 그릴 때) */
 export function manuscriptVersion() {
   return msVersion
+}
+
+/** 받아 둔 클래스·스타일 파일 (경로 → 글) */
+export function manuscriptStyles(): Record<string, string> {
+  return ms?.styles ?? {}
+}
+
+/** 루트 문서 경로 (못 받았으면 null) */
+export function manuscriptRoot() {
+  return ms?.root ?? null
 }
 
 /** 받아 둔 원고 파일 전부 (경로 → 글) */

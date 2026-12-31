@@ -1,0 +1,36 @@
+% 한국항공우주학회 학술대회 논문 (SUVPaper 양식)
+% 절마다 sections/ 의 파일로 나눠 쓴다. 컴파일러: pdfLaTeX
+% 제출 전: 아래 [guide] 를 지우면 빨간 안내문이 모두 사라진다.
+\documentclass[guide]{ksas}
+
+% 머리말: {연도}{춘계|추계}{Spring|Fall}
+\conference{2027}{춘계}{Spring}
+
+\titleko{논문 한글제목}
+\authorko{홍길동\inst{1*}, 고길동\inst{2}, 김길동\inst{2}
+  \guide{(발표자에 * 표시, 논문제출 페이지에도 동일한 순서로 입력)}}
+\affiliation{○○대학교\inst{1}, ○○연구소\inst{2}}
+
+\titleen{English Title of the Paper}
+\authoren{Gil Dong Hong\inst{1*}, Gil-Dong Koh\inst{2}, Gildong Kim\inst{2}
+  \guide{(발표자에 * 표시, 국문 저자명과 같은 순서로 기재)}}
+
+% 핵심어: 2줄 이내, 영문(국문)
+\keywords{Thermal Stress(열응력), Domain/Boundary Decomposition(영역/경계 분할)
+  \guide{(2줄 이내로 작성)}}
+
+\begin{document}
+\maketitle
+
+% 초록은 원고에 넣지 않는다. 논문제출 페이지에 400자 이내로 직접 입력한다.
+\guide{\noindent -- 초록은 논문제출 페이지 해당란에 반드시 400자 이내로 직접 작성한다.\par
+\noindent -- 논문 작성 시 가이드 문장은 모두 삭제한다.\par}
+
+\input{sections/01_introduction}
+\input{sections/02_body}
+\input{sections/03_conclusion}
+\input{sections/04_acknowledgement}
+\input{sections/05_references}
+
+\end{document}
+

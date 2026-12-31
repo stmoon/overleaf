@@ -5,7 +5,11 @@ import { ensureMathMacros } from './math-macros'
 
 export type LatexContext = {
   cite?: (keys: string[]) => string
+  /** 인용을 위첨자로 (클래스가 \cite 를 \textsuperscript 로 바꾼 경우) */
+  citeSup?: boolean
   ref?: (command: string, key: string) => string
+  /** 클래스·프리앰블의 사용자 명령 (\inst{1} → \textsuperscript{1} 처럼 펼친다) */
+  macros?: Record<string, { n: number; body: string }>
 }
 
 const esc = (s: string) =>
@@ -56,6 +60,8 @@ const WRAP: Record<string, [string, string]> = {
   emph: ['<i>', '</i>'],
   textsl: ['<i>', '</i>'],
   texttt: ['<code>', '</code>'],
+  textsuperscript: ['<sup>', '</sup>'],
+  textsubscript: ['<sub>', '</sub>'],
   textsc: ['<span style="font-variant:small-caps">', '</span>'],
   underline: ['<u>', '</u>'],
   textrm: ['', ''],
@@ -68,16 +74,22 @@ const DROP = new Set(['label', 'footnote', 'vspace', 'hspace', 'index', 'protect
 const SYMBOL: Record<string, string> = {
   '%': '%', '&': '&amp;', _: '_', '#': '#', $: '$', '{': '{', '}': '}', ' ': ' ', ',': ' ',
 }
+const WORD: Record<string, string> = {
+  textbackslash: '\\', quad: '\u2003', qquad: '\u2003\u2003', textasciitilde: '~', textbar: '|',
+  ldots: '…', dots: '…', textendash: '–', textemdash: '—', textregistered: '®', copyright: '©',
+}
+/** 색 이름·#hex 만 (style 속성에 그대로 넣는다) */
+const safeColor = (c: string) => (/^(#[0-9a-f]{3,6}|[a-z]+)$/i.test(c.trim()) ? c.trim() : 'inherit')
 
 /** LaTeX 글 → HTML (수식 부분은 그대로 이스케이프해 남긴다) */
 export function latexToHtml(src: string, ctx: LatexContext = {}): string {
   const maths: string[] = []
   const masked = src.replace(/(^|[^\\])%.*$/gm, '$1').replace(MATH_RE, m => `\u0001${maths.push(m) - 1}\u0002`)
-  const html = convert(masked, ctx)
+  const html = convert(masked, ctx).replace(/(<br>\s*)+$/, '')
   return html.replace(/\u0001(\d+)\u0002/g, (_, i) => esc(maths[Number(i)]))
 }
 
-function convert(text: string, ctx: LatexContext): string {
+function convert(text: string, ctx: LatexContext, depth = 0): string {
   let out = ''
   let i = 0
   while (i < text.length) {
@@ -98,8 +110,40 @@ function convert(text: string, ctx: LatexContext): string {
       let at = i + 1 + m[0].length
       if (/cite/i.test(name) && !/^(citation|citestyle)$/.test(name)) {
         const { args, end } = readArgs(text, at, 1)
-        out += esc(ctx.cite ? ctx.cite((args[0] || '').split(',').map(k => k.trim())) : '[?]')
+        const label = esc(ctx.cite ? ctx.cite((args[0] || '').split(',').map(k => k.trim())) : '[?]')
+        out += ctx.citeSup ? `<sup>${label}</sup>` : label
         i = end
+        continue
+      }
+      // 사용자 명령: 인자를 #1… 자리에 넣고 다시 읽는다 (깊이 제한)
+      const macro = ctx.macros?.[name]
+      if (macro && depth < 6) {
+        const { args, end } = readArgs(text, at, macro.n)
+        if (args.length === macro.n) {
+          const body = macro.body.replace(/#(\d)/g, (_, k) => args[Number(k) - 1] ?? '')
+          out += convert(body, ctx, depth + 1)
+          i = end
+          continue
+        }
+      }
+      if (name === 'textcolor' || name === 'colorbox') {
+        const { args, end } = readArgs(text, at, 2)
+        if (args.length === 2) {
+          const prop = name === 'textcolor' ? 'color' : 'background'
+          out += `<span style="${prop}:${safeColor(args[0])}">${convert(args[1], ctx, depth + 1)}</span>`
+          i = end
+          continue
+        }
+      }
+      if (name === 'par') {
+        out += '<br>'
+        i = at
+        continue
+      }
+      if (name in WORD) {
+        out += WORD[name]
+        while (text[at] === ' ') at++
+        i = at
         continue
       }
       if (/^(ref|eqref|autoref|cref|Cref|pageref)$/.test(name)) {
@@ -112,7 +156,7 @@ function convert(text: string, ctx: LatexContext): string {
         const { args, end } = readArgs(text, at, 1)
         if (args.length) {
           const [a, b] = WRAP[name]
-          out += a + convert(args[0], ctx) + b
+          out += a + convert(args[0], ctx, depth) + b
           i = end
           continue
         }

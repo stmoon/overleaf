@@ -740,7 +740,10 @@ const createDecorations = (
           if (label) {
             decorations.push(
               Decoration.replace({
-                widget: new PaperCiteWidget(label),
+                widget: new PaperCiteWidget(
+                  label,
+                  !!paperVisualHooks.citeSup?.(state)
+                ),
               }).range(nodeRef.from, nodeRef.to)
             )
             return false

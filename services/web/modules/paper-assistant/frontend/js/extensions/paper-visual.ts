@@ -16,9 +16,17 @@ import { paperVisualHooks } from '@/features/source-editor/extensions/visual/pap
 import { previewByPathFacet } from '@/features/source-editor/extensions/file-preview'
 import { GraphicsWidget } from '@/features/source-editor/extensions/visual/visual-widgets/graphics'
 import { compileInfo, findProjectFile, onCompileInfo, projectFilesVersion } from '../util/compile-info'
-import { LatexContext, matchBrace, readArgs, setLatexHtml } from '../util/latex-html'
+import { LatexContext, latexToHtml, matchBrace, readArgs, setLatexHtml } from '../util/latex-html'
 import { INCLUDE_THEME, renderInclude } from '../util/include-render'
-import { getOpenPath, manuscriptVersion, onNumbering } from '../util/paper-numbering'
+import {
+  getOpenPath,
+  manuscriptRoot,
+  manuscriptStyles,
+  manuscriptText,
+  manuscriptVersion,
+  onNumbering,
+} from '../util/paper-numbering'
+import { DocStyle, TitleItem, deriveStyle, formatCite } from '../util/doc-style'
 import { figureSyncLines, macroSyncLines } from '../util/figure-crop'
 import { manuscriptMathMacros } from '../util/math-macros'
 import { FigureLocation, locateFigure, renderFigure } from '../util/pdf-figure'
@@ -103,12 +111,29 @@ function orderInDoc(doc: Text) {
   return map
 }
 
-/** 인용 키들 → "[1], [2]" */
+// ---- 클래스 파일·프리앰블의 모양 규칙 (util/doc-style) ----
+let styleCache: { main: string; version: number; style: DocStyle } | null = null
+/** 원고의 모양 규칙: 열린 문서에 \documentclass 가 있으면 그것, 아니면 루트 문서로 */
+export function docStyle(doc: Text): DocStyle | null {
+  const head = doc.sliceString(0, Math.min(doc.length, 20000))
+  let main: string | null = /\\documentclass/.test(head) ? doc.toString() : null
+  if (main == null) {
+    const root = manuscriptRoot()
+    main = root ? manuscriptText(root) : null
+  }
+  if (main == null) return null
+  const version = manuscriptVersion()
+  if (styleCache && styleCache.main === main && styleCache.version === version) return styleCache.style
+  styleCache = { main, version, style: deriveStyle(main, manuscriptStyles()) }
+  return styleCache.style
+}
+
+/** 인용 키들 → "[1], [2]" (클래스가 바꿨으면 그 모양: "(2~4)") */
 export function citeLabelFor(doc: Text, keys: string[]) {
   const labels = keys.map(k =>
     bibNumbers ? bibNumbers.get(k) ?? '?' : String(orderInDoc(doc).get(k) ?? '?')
   )
-  return labels.map(l => `[${l}]`).join(', ')
+  return formatCite(labels, docStyle(doc)?.cite ?? null)
 }
 
 /** \ref{key} 류 → 번호 글 (aux 를 아직 못 읽었으면 null) */
@@ -128,7 +153,10 @@ export function refLabelFor(command: string, key: string): string | null {
 }
 
 function latexContext(doc: Text): LatexContext {
+  const style = docStyle(doc)
   return {
+    citeSup: style?.cite?.sup,
+    macros: style?.macros,
     cite: keys => citeLabelFor(doc, keys),
     ref: (command, key) => refLabelFor(command, key) ?? key,
   }
@@ -897,6 +925,7 @@ function floatWidget(state: EditorState, env: { name: string; from: number; to: 
 // ---- 연결 ----
 
 paperVisualHooks.citeLabel = (state: EditorState, keys: string[]) => citeLabelFor(state.doc, keys)
+paperVisualHooks.citeSup = (state: EditorState) => !!docStyle(state.doc)?.cite?.sup
 paperVisualHooks.refLabel = (_state: EditorState, command: string, key: string) =>
   refLabelFor(command, key)
 paperVisualHooks.floatWidget = floatWidget
@@ -1142,6 +1171,137 @@ class IncludeWidget extends WidgetType {
 
 const includeTheme = EditorView.baseTheme(INCLUDE_THEME)
 
+// ---- 클래스가 다시 정의한 \maketitle: PDF 처럼 머리말·제목·저자·소속·핵심어 ----
+class TitleWidget extends WidgetType {
+  constructor(
+    readonly items: TitleItem[],
+    readonly header: [string, string] | null,
+    readonly ctx: LatexContext,
+    readonly key: string
+  ) {
+    super()
+  }
+
+  eq(o: TitleWidget) {
+    return o.key === this.key
+  }
+
+  toDOM(view: EditorView) {
+    const el = document.createElement('div')
+    el.className = 'paper-title-block'
+    const jump = (pos: number) => (e: MouseEvent) => {
+      if (pos < 0) return
+      e.preventDefault()
+      view.dispatch({ selection: { anchor: Math.min(pos, view.state.doc.length) }, scrollIntoView: true })
+      view.focus()
+    }
+    if (this.header) {
+      const h = document.createElement('div')
+      h.className = 'paper-title-header'
+      for (const side of this.header) {
+        const span = document.createElement('span')
+        span.innerHTML = latexToHtml(side, this.ctx)
+        h.append(span)
+      }
+      el.append(h)
+    }
+    for (const it of this.items) {
+      if (it.kind === 'rule') {
+        el.append(Object.assign(document.createElement('hr'), { className: 'paper-title-rule' }))
+        continue
+      }
+      const row = document.createElement('div')
+      row.className = `paper-title-field paper-title-${it.name}`
+      row.style.textAlign = it.center ? 'center' : 'left'
+      row.style.fontSize = `${it.size.toFixed(2)}em`
+      if (it.bold) row.style.fontWeight = '700'
+      row.title = '누르면 프리앰블의 그 줄로 (LaTeX 원문 고치기)'
+      if (it.label) {
+        const label = document.createElement('b')
+        label.className = 'paper-title-label'
+        label.textContent = it.label
+        row.append(label)
+      }
+      const value = document.createElement('span')
+      value.innerHTML = latexToHtml(it.value, this.ctx)
+      row.append(value)
+      row.addEventListener('mousedown', jump(it.pos))
+      el.append(row)
+    }
+    return el
+  }
+
+  ignoreEvent() {
+    return true
+  }
+}
+
+/** 줄 맨 앞에서 시작해 줄 끝에서 끝나는 사용자 명령 한 덩어리 (\guide{…} 안내문 문단 등) */
+class MacroParagraphWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly ctx: LatexContext,
+    readonly key: string
+  ) {
+    super()
+  }
+
+  eq(o: MacroParagraphWidget) {
+    return o.src === this.src && o.key === this.key
+  }
+
+  toDOM() {
+    const el = document.createElement('div')
+    el.className = 'paper-macro-paragraph'
+    el.innerHTML = latexToHtml(this.src, this.ctx)
+    return el
+  }
+
+  ignoreEvent() {
+    return false
+  }
+}
+
+/** 본문에서 줄 맨 앞 \명령{…} 이 줄 끝까지인 덩어리들 (style.macros 에 있는 한 인자 명령만) */
+function macroParagraphs(text: string, macros: Record<string, { n: number }>) {
+  const out: { from: number; to: number }[] = []
+  const body = text.search(/\\begin\{document\}/)
+  if (body < 0) return out
+  const re = /^[ \t]*\\([A-Za-z]+)\s*\{/gm
+  re.lastIndex = body
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) {
+    if (macros[m[1]]?.n !== 1) continue
+    const open = m.index + m[0].length - 1
+    const close = matchBrace(text, open)
+    if (close < 0) continue
+    const rest = /^[ \t]*(%[^\n]*)?(?=\n|$)/.exec(text.slice(close + 1))
+    if (!rest) continue
+    out.push({ from: m.index, to: close + 1 + rest[0].length })
+    re.lastIndex = close + 1
+  }
+  return out
+}
+
+/** \maketitle 줄 (앞의 빈 줄까지, Overleaf 본래 제목 위젯과 같은 범위) */
+function maketitleRange(state: EditorState) {
+  const text = state.doc.toString()
+  const body = text.search(/\\begin\{document\}/)
+  if (body < 0) return null
+  const re = /^[ \t]*\\maketitle\b[^\n]*$/m
+  const m = re.exec(text.slice(body))
+  if (!m) return null
+  const at = body + m.index
+  let line = state.doc.lineAt(at)
+  const to = line.to
+  while (line.number > 1) {
+    const prev = state.doc.line(line.number - 1)
+    if (prev.text.trim()) break
+    line = prev
+  }
+  return { from: line.from, to }
+}
+
 function buildLayout(state: EditorState): DecorationSet {
   if (!isVisualState(state)) return Decoration.none
   const sel = state.selection.ranges
@@ -1165,6 +1325,29 @@ function buildLayout(state: EditorState): DecorationSet {
           b.to
         )
       )
+    }
+  }
+  // 클래스·프리앰블 규칙: \maketitle 제목부, 줄 하나를 차지하는 \guide{…} 같은 사용자 명령
+  const style = docStyle(state.doc)
+  if (style) {
+    const ctx = latexContext(state.doc)
+    const key = `${version}:${manuscriptVersion()}`
+    if (style.title) {
+      const r = maketitleRange(state)
+      if (r && !touched(r.from, r.to)) {
+        const widget = new TitleWidget(style.title, style.header, ctx, `${key}:${JSON.stringify(style.title)}`)
+        out.push(Decoration.replace({ block: true, widget }).range(r.from, r.to))
+      }
+    }
+    for (const r of macroParagraphs(state.doc.toString(), style.macros)) {
+      if (touched(r.from, r.to)) continue
+      const src = state.sliceDoc(r.from, r.to)
+      // 펼쳐서 아무것도 안 남으면 (예: [guide] 옵션이 없을 때의 \guide) 감춘다
+      if (!latexToHtml(src, ctx).replace(/<[^>]+>/g, '').trim()) {
+        out.push(Decoration.replace({ block: true }).range(r.from, r.to))
+      } else {
+        out.push(Decoration.replace({ block: true, widget: new MacroParagraphWidget(src, ctx, key) }).range(r.from, r.to))
+      }
     }
   }
   return Decoration.set(out, true)
@@ -1274,4 +1457,69 @@ const fitter = ViewPlugin.fromClass(
   }
 )
 
-export const paperVisual: Extension = [refresher, layoutField, includeTheme, fitField, fitTheme, fitter]
+// ---- 클래스 규칙에 따른 글꼴·절 제목 (고딕 본문, 가운데 절 제목, 본문 대비 제목 크기) ----
+const styleAttributes = EditorView.editorAttributes.of((view): Record<string, string> | null => {
+  if (!isVisualState(view.state)) return null
+  const style = docStyle(view.state.doc)
+  if (!style) return null
+  const cls: string[] = []
+  const vars: string[] = []
+  if (style.sans) cls.push('paper-sans')
+  if (style.sectionCenter) cls.push('paper-sec-center')
+  if (style.sectionScale) {
+    cls.push('paper-sec-scale')
+    vars.push(`--paper-sec-scale: ${style.sectionScale}`, `--paper-subsec-scale: ${style.subsectionScale ?? 1}`)
+  }
+  if (!cls.length) return null
+  const attrs: Record<string, string> = { class: cls.join(' ') }
+  if (vars.length) attrs.style = vars.join('; ')
+  return attrs
+})
+
+const SANS =
+  '"Helvetica Neue", Helvetica, Arial, "Apple SD Gothic Neo", "Nanum Gothic", "NanumGothic", "Malgun Gothic", sans-serif'
+
+const styleTheme = EditorView.baseTheme({
+  '&.paper-sans': { '--visual-font-family': `${SANS} !important` },
+  // 표·알고리즘·부록 제목도 본문 글꼴로 (기본은 Times)
+  '&.paper-sans .paper-block, &.paper-sans .paper-block *': { fontFamily: `${SANS} !important` },
+  '&.paper-sec-center .cm-line:has(.ol-cm-command-section), &.paper-sec-center .paper-include-h.ol-cm-command-section': {
+    textAlign: 'center',
+  },
+  '&.paper-sec-scale .ol-cm-heading.ol-cm-command-section': {
+    fontSize: 'calc(var(--paper-sec-scale) * 1em)',
+    fontWeight: 700,
+  },
+  '&.paper-sec-scale .ol-cm-heading.ol-cm-command-subsection': {
+    fontSize: 'calc(var(--paper-subsec-scale) * 1em)',
+    fontWeight: 700,
+  },
+  '.paper-title-block': {
+    padding: '8px 0 14px',
+    lineHeight: 1.6,
+    cursor: 'pointer',
+  },
+  '.paper-title-header': {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: '1em',
+    fontSize: '0.85em',
+    marginBottom: '1.6em',
+  },
+  '.paper-title-field': { margin: '0.15em 0' },
+  '.paper-title-field + .paper-title-titleen, .paper-title-field + .paper-title-title': { marginTop: '1em' },
+  '.paper-title-rule': { border: 0, borderTop: '2px solid currentColor', opacity: 1, margin: '0.6em 0' },
+  '.paper-title-label': { display: 'inline-block', minWidth: '6.5em', paddingLeft: '1.2em', marginRight: '0.3em' },
+  '.paper-macro-paragraph': { padding: '2px 0', cursor: 'text' },
+})
+
+export const paperVisual: Extension = [
+  refresher,
+  layoutField,
+  includeTheme,
+  fitField,
+  fitTheme,
+  fitter,
+  styleAttributes,
+  styleTheme,
+]
