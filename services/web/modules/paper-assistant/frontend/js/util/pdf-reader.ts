@@ -540,14 +540,20 @@ export class PdfReader {
     if (!textLayer) return null
     const cached = columnCache.get(textLayer)
     const base = page.getBoundingClientRect()
-    if (cached && cached.width === Math.round(base.width)) return cached
+    // 글 층이 다 그려지기 전에 잰 값은 쓰지 않는다 (span 수가 바뀌면 다시 잰다)
+    const count = textLayer.querySelectorAll('span').length
+    if (cached && cached.width === Math.round(base.width) && cached.count === count) return cached
     const mid = base.width / 2
     let left = Infinity
     let right = -Infinity
     let inLeft = 0
     let inRight = 0
+    // 한글 PDF 는 글자마다 span 이 따로라 한 글자 span 도 센다 (예전엔 두 글자 미만을 빼서 여백을 못 찾았다)
+    // 두 단 판정: 가운데 좁은 띠에 글자가 걸치는 줄이 적으면 두 단 (한 단이면 거의 모든 줄이 걸친다)
+    const rows = new Set<number>()
+    const crossRows = new Set<number>()
     for (const span of spansOf(textLayer)) {
-      if (!span.textContent || span.textContent.trim().length < 2) continue
+      if (!span.textContent || !span.textContent.trim()) continue
       const r = span.getBoundingClientRect()
       if (r.width < 1) continue
       const l = r.left - base.left
@@ -556,9 +562,13 @@ export class PdfReader {
       right = Math.max(right, rr)
       if (rr < mid) inLeft++
       else if (l > mid) inRight++
+      const row = Math.round((r.top - base.top) / 4)
+      rows.add(row)
+      if (l < mid + 6 && rr > mid - 6) crossRows.add(row)
     }
     if (!isFinite(left)) return null
-    const out = { width: Math.round(base.width), mid, left, right, twoColumn: inLeft > 20 && inRight > 20 }
+    const twoColumn = inLeft > 20 && inRight > 20 && crossRows.size < rows.size * 0.3
+    const out = { width: Math.round(base.width), mid, left, right, twoColumn, count }
     columnCache.set(textLayer, out)
     return out
   }
@@ -615,7 +625,9 @@ export class PdfReader {
         label.style.left = `${cols.right + gap}px`
       } else {
         // 왼쪽 단·한 단: 왼쪽 바깥 여백 (오른끝을 글 왼끝 바로 앞에)
-        label.style.right = `calc(100% - ${Math.max((cols ? cols.left : rect.left) - gap, 2)}px)`
+        // (여백을 못 재면 글 위에 겹치지 않게 쪽 왼끝에)
+        if (cols) label.style.right = `calc(100% - ${Math.max(cols.left - gap, 2)}px)`
+        else label.style.left = '2px'
       }
       label.addEventListener('mousedown', e => e.stopPropagation())
       label.addEventListener('click', e => {
@@ -1248,7 +1260,7 @@ function pairsOf(words: string[]) {
 
 const columnCache = new WeakMap<
   Element,
-  { width: number; mid: number; left: number; right: number; twoColumn: boolean }
+  { width: number; mid: number; left: number; right: number; twoColumn: boolean; count: number }
 >()
 
 /** 문단 첫 단어 세 개를 PDF 글에서 찾는 정규식 (사이의 수식·기호·줄끝 하이픈은 건너뛴다) */
