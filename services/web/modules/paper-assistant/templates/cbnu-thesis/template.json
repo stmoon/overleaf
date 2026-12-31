@@ -1,0 +1,8 @@
+{
+  "id": "cbnu-thesis",
+  "title": "충북대학교 학위논문 (석사·박사)",
+  "description": "충북대학교 대학원 학위논문 양식(cbnuthesis.cls): 국문·영문 속표지와 인정서, 차례·표 차례·그림 차례, 영문 Abstract, Ⅰ·Ⅱ 장 번호, 표·그림 연속 번호, 참고문헌·부록·감사의 글. 본문은 사륙배판(190×260mm)",
+  "root": "main.tex",
+  "compiler": "pdflatex",
+  "defaultName": "새 학위논문"
+}

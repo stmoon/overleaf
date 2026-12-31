@@ -1,0 +1,36 @@
+% 3장 제안 방법 — 전체 구조, 수식, 알고리즘
+
+\section{전체 구조}
+
+제안 시스템의 전체 구조는 그림~\ref{fig:overview}와 같다.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.8\textwidth]{figures/example.png}
+  \caption{제안 시스템의 전체 구조}
+  \label{fig:overview}
+\end{figure}
+
+\section{수식적 정의}
+
+상태 $\mathbf{x}_t$와 입력 $\mathbf{u}_t$에 대해 시스템은 식~(\ref{eq:model})로 나타낸다.
+
+\begin{equation}
+  \mathbf{x}_{t+1} = A\mathbf{x}_t + B\mathbf{u}_t + \mathbf{w}_t
+  \label{eq:model}
+\end{equation}
+
+\section{알고리즘}
+
+\begin{algorithm}[t]
+\caption{제안 알고리즘}
+\label{alg:main}
+\begin{algorithmic}[1]
+\Require 입력 데이터 $\mathcal{D}$
+\Ensure 결과 $y$
+\For{각 $d \in \mathcal{D}$}
+  \State $y \gets f(d)$
+\EndFor
+\State \Return $y$
+\end{algorithmic}
+\end{algorithm}
