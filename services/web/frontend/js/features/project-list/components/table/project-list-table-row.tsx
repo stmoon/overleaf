@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import InlineTags from './cells/inline-tags'
 import OwnerCell from './cells/owner-cell'
+import { PaperMembersCell, PaperOwnerCell } from './cells/paper-people-cells'
 import LastUpdatedCell from './cells/last-updated-cell'
 import ActionsCell from './cells/actions-cell'
 import ActionsDropdown from '../dropdown/actions-dropdown'
@@ -32,7 +33,11 @@ function ProjectListTableRow({ project, selected }: ProjectListTableRowProps) {
         {ownerName ? <ProjectListOwnerName ownerName={ownerName} /> : null}
       </td>
       <td className="dash-cell-owner d-none d-md-table-cell">
-        <OwnerCell project={project} />
+        <PaperOwnerCell project={project} fallback={<OwnerCell project={project} />} />
+      </td>
+      {/* paper-assistant: 참여자 (얼굴 사진) */}
+      <td className="dash-cell-members d-none d-md-table-cell">
+        <PaperMembersCell project={project} />
       </td>
       <td className="dash-cell-date d-none d-md-table-cell">
         <LastUpdatedCell project={project} />

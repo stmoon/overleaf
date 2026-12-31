@@ -115,6 +115,9 @@ function ProjectListTable() {
               onClick={() => handleSort('owner')}
             />
           </th>
+          <th className="dash-cell-members d-none d-md-table-cell" aria-label="참여자">
+            참여자
+          </th>
           <th
             className="dash-cell-date d-none d-md-table-cell"
             aria-label={t('last_modified')}

@@ -781,3 +781,90 @@
   color: #991b1b;
   background: #fee2e2;
 }
+
+// 프로젝트 목록: 소유자(사진+이름·구분)와 참여자(겹친 얼굴 사진)
+@media (min-width: 768px) {
+  table.project-dash-table {
+    .dash-cell-name {
+      width: 34%;
+    }
+
+    .dash-cell-owner {
+      width: 15%;
+    }
+
+    .dash-cell-members {
+      width: 16%;
+    }
+
+    .dash-cell-date {
+      width: 15%;
+    }
+  }
+}
+
+.paper-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  object-fit: cover;
+  color: #fff;
+  font-weight: 700;
+  vertical-align: middle;
+  box-shadow: 0 0 0 1px #e5e7eb;
+}
+
+.paper-avatar-more {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  color: #374151;
+  background: #f3f4f6;
+}
+
+.paper-owner {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.paper-owner-text {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.paper-owner-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-owner-role {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.paper-members {
+  display: inline-flex;
+  align-items: center;
+
+  .paper-avatar + .paper-avatar {
+    margin-left: -8px;
+  }
+
+  .paper-avatar:hover {
+    position: relative;
+    z-index: 1;
+    transform: scale(1.25);
+  }
+}
+
+.paper-members-none {
+  color: #9ca3af;
+}

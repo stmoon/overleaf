@@ -16,6 +16,7 @@ import SignupController from './SignupController.mjs'
 import IncludeEditController from './IncludeEditController.mjs'
 import TemplateController from './TemplateController.mjs'
 import CommentChange from './CommentChange.mjs'
+import PaperPeople from './PaperPeople.mjs'
 import ProjectEditorHandler from '../../../../app/src/Features/Project/ProjectEditorHandler.mjs'
 
 const rateLimiters = {
@@ -183,6 +184,9 @@ export default {
     webRouter.get(`${git}/review-pdf`, login, read, limit('reviewPdf'), ReviewPdfController.reviewPdf)
     // 한글 PDF 자동 생성 선택
     webRouter.get('/project/:Project_id/paper/korean-pdf', login, read, KoreanPdfController.get)
+    // 프로젝트 목록의 소유자·참여자 (노션 학생 정보·얼굴 사진, PaperPeople.mjs)
+    webRouter.get('/paper/people/projects', login, PaperPeople.projectsPeople)
+    webRouter.get('/paper/people/photo/:id', login, PaperPeople.photo)
     // 코멘트를 단 뒤 그 부분이 어떻게 바뀌었나 (CommentChange.mjs)
     webRouter.get('/project/:Project_id/paper/comment-change/:thread_id', login, read, CommentChange.commentChange)
     // 논문 전체 문단 번호(P)를 편집기·PDF 에서 셀 원고 글
